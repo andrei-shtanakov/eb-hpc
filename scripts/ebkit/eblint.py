@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import re
 import subprocess
 import sys
@@ -55,7 +56,33 @@ CODE_NODES = (
     ast.With,
     ast.Try,
 )
-CODE_CALLS = ("exec", "eval", "open", "compile", "__import__", "getattr")
+UNSAFE_NAMES = frozenset(
+    {
+        "exec",
+        "eval",
+        "open",
+        "compile",
+        "__import__",
+        "__builtins__",
+        "getattr",
+        "setattr",
+        "delattr",
+        "globals",
+        "locals",
+        "vars",
+        "input",
+        "breakpoint",
+    }
+)
+SAFE_CALLS = frozenset(
+    {"str", "int", "float", "bool", "len", "range", "sorted", "reversed", "min"}
+    | {"max", "sum", "list", "tuple", "dict", "set", "zip", "enumerate", "any", "all"}
+)
+SAFE_METHODS = frozenset(
+    {"join", "format", "lower", "upper", "title", "capitalize", "zfill", "split"}
+    | {"rsplit", "replace", "strip", "lstrip", "rstrip", "startswith", "endswith"}
+    | {"get", "items", "keys", "values", "copy", "append", "extend", "update"}
+)
 PARSE_ERRORS = (SyntaxError, ValueError, RecursionError, MemoryError)
 LITERAL_ERRORS = (*PARSE_ERRORS, TypeError)
 
@@ -135,6 +162,8 @@ def main(
         if not any(f.code in ("read", "syntax") for f in found):
             parsed.append(path)
     style = None
+    if args.check_style:
+        parsed = _without_code(parsed, findings)
     if args.check_style and parsed:
         try:
             style = check_style(parsed, environ, repo_root)
@@ -158,19 +187,37 @@ def main(
     return EXIT_FINDINGS if failed else 0
 
 
+def _without_code(files: Sequence[Path], findings: list[Finding]) -> list[Path]:
+    """Return the files without code findings; record the ones left out.
+
+    EasyBuild executes an easyconfig to parse it, so a file with code that
+    needs review is not handed to ``eb``.
+    """
+    flagged = {f.path for f in findings if f.code == "code"}
+    kept = []
+    for path in files:
+        shown = _one_line(str(path))
+        if shown not in flagged:
+            kept.append(path)
+            continue
+        message = "not passed to eb --check-style: review the code findings first"
+        findings.append(Finding(shown, 1, WARNING, "style-skipped", message))
+    return kept
+
+
 def lint_file(path: Path) -> list[Finding]:
     """Check one easyconfig file and return what is wrong with it."""
-    shown = escape(str(path))
+    shown = _one_line(str(path))
     try:
         if path.stat().st_size > MAX_FILE_SIZE:
             raise OSError(f"larger than {MAX_FILE_SIZE} bytes")
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else exc
-        return [Finding(shown, 1, ERROR, "read", escape(f"cannot read: {reason}"))]
+        return [Finding(shown, 1, ERROR, "read", _one_line(f"cannot read: {reason}"))]
     issues = sorted(lint_text(text, path), key=lambda issue: issue.line)
     return [
-        Finding(shown, i.line, i.severity, i.code, clip(escape(i.message)))
+        Finding(shown, i.line, i.severity, i.code, clip(_one_line(i.message)))
         for i in issues
     ]
 
@@ -200,11 +247,12 @@ def check_style(
 ) -> StyleReport:
     """Run ``eb --check-style`` on ``files`` with the kit environment.
 
-    Returns the exit code and the escaped tail of the output. Raises OSError
-    when ``eb`` cannot be started.
+    EasyBuild executes the files to parse them. The paths are passed absolute,
+    so a file name cannot be taken for an option. Returns the exit code and the
+    escaped tail of the output. Raises OSError when ``eb`` cannot be started.
     """
     env = {**environ, **build_env(load_config(repo_root, environ))}
-    command = ["eb", "--check-style", *map(str, files)]
+    command = ["eb", "--check-style", *(os.path.abspath(path) for path in files)]
     try:
         done = subprocess.run(
             command,
@@ -467,15 +515,26 @@ def _check_code(tree: ast.Module) -> Iterator[Issue]:
 
 
 def _code_kind(node: ast.AST) -> str | None:
+    """Say what in ``node`` can run code beyond plain values, if anything."""
     if isinstance(node, CODE_NODES):
         return f"a {type(node).__name__} statement"
-    if (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id in CODE_CALLS
-    ):
-        return f"a call of {node.func.id}()"
+    if isinstance(node, ast.Name) and node.id in UNSAFE_NAMES:
+        return f"the name {node.id}"
+    if isinstance(node, ast.Attribute) and node.attr.startswith("__"):
+        return f"the attribute {node.attr}"
+    if isinstance(node, ast.Call):
+        return _call_kind(node.func)
     return None
+
+
+def _call_kind(func: ast.expr) -> str | None:
+    """Say what is called, unless it is a harmless builtin or method."""
+    if isinstance(func, ast.Name):
+        known = func.id in SAFE_CALLS or func.id in UNSAFE_NAMES
+        return None if known else f"a call of {func.id}()"
+    if isinstance(func, ast.Attribute):
+        return None if func.attr in SAFE_METHODS else f"a call of .{func.attr}()"
+    return "a call of a computed function"
 
 
 CHECKS = (
@@ -489,6 +548,11 @@ CHECKS = (
     _check_moduleclass,
     _check_patches,
 )
+
+
+def _one_line(text: str) -> str:
+    """Escape ``text`` so that it stays on one line of the report."""
+    return escape(text).replace("\n", "\\n")
 
 
 def _strings(value: object) -> Iterator[str]:
@@ -513,7 +577,7 @@ def _expand(paths: Iterable[str], findings: list[Finding]) -> Iterator[Path]:
         found = sorted(p for p in path.rglob(f"*{SUFFIX}") if p.is_file())
         if not found:
             message = "no easyconfig files in this directory"
-            findings.append(Finding(escape(raw), 1, ERROR, "read", message))
+            findings.append(Finding(_one_line(raw), 1, ERROR, "read", message))
         yield from found
 
 
@@ -558,6 +622,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--check-style",
         action="store_true",
-        help="also run 'eb --check-style' with the kit environment",
+        help=(
+            "also run 'eb --check-style' with the kit environment; "
+            "EasyBuild executes the files, so those with code findings are left out"
+        ),
     )
     return parser

@@ -269,8 +269,8 @@ def test_missing_moduleclass_is_a_warning(tmp_path: Path) -> None:
     ],
 )
 def test_code_that_runs_on_parsing_is_a_warning(tmp_path: Path, line: str) -> None:
-    (finding,) = lint_file(write_eb(tmp_path, GOOD + line + "\n"))
-    assert (finding.code, finding.severity) == ("code", "warning")
+    findings = lint_file(write_eb(tmp_path, GOOD + line + "\n"))
+    assert {(f.code, f.severity) for f in findings} == {("code", "warning")}
 
 
 def test_the_file_is_never_executed(tmp_path: Path) -> None:
@@ -402,3 +402,70 @@ def test_check_style_without_eb_is_a_usage_error(
     environ = {**ENV, "PATH": str(repo / "empty")}
     assert main([str(path), "--check-style"], environ, repo) == 2
     assert "eb-lint: " in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "local_f = getattr",
+        "local_x = [].__class__",
+        "local_x = (lambda: 1)()",
+        "local_x = some_function('x')",
+        "local_x = globals()",
+        "local_x = version.encode('utf-8')",
+    ],
+)
+def test_indirect_ways_to_run_code_are_a_warning(tmp_path: Path, line: str) -> None:
+    findings = lint_file(write_eb(tmp_path, GOOD + line + "\n"))
+    assert set(codes(findings)) == {"code"}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "local_x = '-'.join(['a', 'b'])",
+        "local_x = str(1) + 'a'.lower()",
+        "local_x = 'v%s' % version",
+        "local_x = [v for v in ['1', '2'] if len(v) == 1]",
+    ],
+)
+def test_common_expressions_are_not_code_findings(tmp_path: Path, line: str) -> None:
+    assert lint_file(write_eb(tmp_path, GOOD + line + "\n")) == []
+
+
+def test_line_break_from_the_file_cannot_forge_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = GOOD.replace("name = 'zlib'", "name = 'z\\nx.eb:1: error [fake] lib'")
+    main([str(write_eb(tmp_path, text))], ENV, tmp_path)
+    out = capsys.readouterr().out.splitlines()
+    assert len(out) == 2
+    assert "\\n" in out[0]
+
+
+def test_check_style_passes_absolute_paths(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_eb(repo / "ec", name="-r.eb")
+    monkeypatch.chdir(repo / "ec")
+    main([".", "--check-style"], fake_eb(repo, 0), repo)
+    assert (repo / "args").read_text().split() == [
+        "--check-style",
+        str(repo / "ec" / "-r.eb"),
+    ]
+
+
+def test_check_style_does_not_get_files_with_code_findings(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    good = write_eb(repo / "ec")
+    write_eb(repo / "ec", GOOD + "import os\n", "zlib-1.3.1-GCCcore-13.3.0.eb.d/x.eb")
+    assert main([str(repo / "ec"), "--check-style"], fake_eb(repo, 0), repo) == 1
+    assert (repo / "args").read_text().split() == ["--check-style", str(good)]
+    assert "warning [style-skipped]" in capsys.readouterr().out
+
+
+def test_check_style_does_not_start_eb_for_code_findings_only(repo: Path) -> None:
+    path = write_eb(repo / "ec", GOOD + "import os\n")
+    assert main([str(path), "--check-style"], fake_eb(repo, 0), repo) == 0
+    assert not (repo / "args").exists()
