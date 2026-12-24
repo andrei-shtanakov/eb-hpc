@@ -32,6 +32,7 @@ def test_show_json(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
         "dev_prefix",
         "sourcepath",
         "buildpath",
+        "logdir",
         "extra_robot_paths",
         "env",
     }
