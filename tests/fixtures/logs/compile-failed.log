@@ -1,0 +1,94 @@
+== 2026-12-24 05:00:00,001 build_log.py:289 INFO This is EasyBuild 5.4.0 (framework: 5.4.0, easyblocks: 5.4.0) on host node01.
+== 2026-12-24 05:00:00,002 build_log.py:294 INFO Command line: eb zlib-1.3.1-GCCcore-14.2.0.eb
+== 2026-12-24 05:00:01,000 easyconfig.py:1848 INFO Template values: arch='x86_64', builddir='/dev/shm/alice/eb-build/zlib/1.3.1/GCCcore-14.2.0', name='zlib', toolchain_name='GCCcore', toolchain_version='14.2.0', version='1.3.1', versionprefix='', versionsuffix=''
+== 2026-12-24 05:00:02,000 easyblock.py:5007 INFO Starting configure step
+== 2026-12-24 05:00:02,001 easyblock.py:5018 INFO Running method configure_step part of step configure
+== 2026-12-24 05:00:02,002 run.py:532 INFO Running shell command in /dev/shm/alice/eb-build/zlib/1.3.1/GCCcore-14.2.0/zlib-1.3.1:
+        ./configure --prefix=/scratch/alice/eb-dev/software/zlib/1.3.1-GCCcore-14.2.0
+== 2026-12-24 05:00:03,000 run.py:651 INFO Shell command completed successfully
+Output (stdout + stderr):
+Checking for gcc...
+error: this word in successful configure output must not be reported
+
+== 2026-12-24 05:00:04,000 easyblock.py:5007 INFO Starting build step
+== 2026-12-24 05:00:04,001 easyblock.py:5018 INFO Running method build_step part of step build
+== 2026-12-24 05:00:04,002 run.py:532 INFO Running shell command in /dev/shm/alice/eb-build/zlib/1.3.1/GCCcore-14.2.0/zlib-1.3.1:
+        make -j 16
+== 2026-12-24 05:00:09,000 run.py:653 WARNING Shell command FAILED (exit code 2)
+Output (stdout + stderr):
+gcc -O2 -fPIC -c -o obj1.o src1.c
+gcc -O2 -fPIC -c -o obj2.o src2.c
+gcc -O2 -fPIC -c -o obj3.o src3.c
+gcc -O2 -fPIC -c -o obj4.o src4.c
+gcc -O2 -fPIC -c -o obj5.o src5.c
+gcc -O2 -fPIC -c -o obj6.o src6.c
+gcc -O2 -fPIC -c -o obj7.o src7.c
+gcc -O2 -fPIC -c -o obj8.o src8.c
+gcc -O2 -fPIC -c -o obj9.o src9.c
+gcc -O2 -fPIC -c -o obj10.o src10.c
+gcc -O2 -fPIC -c -o obj11.o src11.c
+gcc -O2 -fPIC -c -o obj12.o src12.c
+gcc -O2 -fPIC -c -o obj13.o src13.c
+gcc -O2 -fPIC -c -o obj14.o src14.c
+gcc -O2 -fPIC -c -o obj15.o src15.c
+gcc -O2 -fPIC -c -o obj16.o src16.c
+gcc -O2 -fPIC -c -o obj17.o src17.c
+gcc -O2 -fPIC -c -o obj18.o src18.c
+gcc -O2 -fPIC -c -o obj19.o src19.c
+gcc -O2 -fPIC -c -o obj20.o src20.c
+gcc -O2 -fPIC -c -o obj21.o src21.c
+gcc -O2 -fPIC -c -o obj22.o src22.c
+gcc -O2 -fPIC -c -o obj23.o src23.c
+gcc -O2 -fPIC -c -o obj24.o src24.c
+gcc -O2 -fPIC -c -o obj25.o src25.c
+gcc -O2 -fPIC -c -o obj26.o src26.c
+gcc -O2 -fPIC -c -o obj27.o src27.c
+gcc -O2 -fPIC -c -o obj28.o src28.c
+gcc -O2 -fPIC -c -o obj29.o src29.c
+gcc -O2 -fPIC -c -o obj30.o src30.c
+gcc -O2 -fPIC -c -o obj31.o src31.c
+gcc -O2 -fPIC -c -o obj32.o src32.c
+gcc -O2 -fPIC -c -o obj33.o src33.c
+gcc -O2 -fPIC -c -o obj34.o src34.c
+gcc -O2 -fPIC -c -o obj35.o src35.c
+gcc -O2 -fPIC -c -o obj36.o src36.c
+gcc -O2 -fPIC -c -o obj37.o src37.c
+gcc -O2 -fPIC -c -o obj38.o src38.c
+gcc -O2 -fPIC -c -o obj39.o src39.c
+gcc -O2 -fPIC -c -o obj40.o src40.c
+gcc -O2 -fPIC -c -o inflate.o inflate.c
+inflate.c: In function 'inflate':
+inflate.c:642:13: error: 'statee' undeclared (first use in this function); did you mean 'state'?
+  642 |             statee->mode = TYPE;
+      |             ^~~~~~
+make: *** [Makefile:153: inflate.o] Error 1
+make: *** Waiting for unfinished jobs....
+gcc -O2 -fPIC -c -o obj41.o src41.c
+gcc -O2 -fPIC -c -o obj42.o src42.c
+gcc -O2 -fPIC -c -o obj43.o src43.c
+gcc -O2 -fPIC -c -o obj44.o src44.c
+gcc -O2 -fPIC -c -o obj45.o src45.c
+gcc -O2 -fPIC -c -o obj46.o src46.c
+gcc -O2 -fPIC -c -o obj47.o src47.c
+gcc -O2 -fPIC -c -o obj48.o src48.c
+gcc -O2 -fPIC -c -o obj49.o src49.c
+gcc -O2 -fPIC -c -o obj50.o src50.c
+gcc -O2 -fPIC -c -o obj51.o src51.c
+gcc -O2 -fPIC -c -o obj52.o src52.c
+gcc -O2 -fPIC -c -o obj53.o src53.c
+gcc -O2 -fPIC -c -o obj54.o src54.c
+gcc -O2 -fPIC -c -o obj55.o src55.c
+gcc -O2 -fPIC -c -o obj56.o src56.c
+gcc -O2 -fPIC -c -o obj57.o src57.c
+gcc -O2 -fPIC -c -o obj58.o src58.c
+gcc -O2 -fPIC -c -o obj59.o src59.c
+gcc -O2 -fPIC -c -o obj60.o src60.c
+== 2026-12-24 05:00:09,010 build_log.py:233 ERROR EasyBuild encountered an error: Shell command 'make' failed! (at easybuild/tools/run.py:180 in raise_run_shell_cmd_error)
+Callstack:
+        easybuild/tools/run.py:180 in raise_run_shell_cmd_error
+        easybuild/tools/run.py:655 in run_shell_cmd
+        easybuild/easyblocks/generic/configuremake.py:402 in build_step
+        easybuild/framework/easyblock.py:5034 in run_step
+== 2026-12-24 05:00:09,020 easyblock.py:403 INFO Closing log for application name zlib version 1.3.1
+== 2026-12-24 05:00:09,021 build_log.py:330 INFO FAILED: Installation ended unsuccessfully (build directory: /dev/shm/alice/eb-build/zlib/1.3.1/GCCcore-14.2.0): build failed (first 300 chars): Shell command 'make' failed! (took 9 secs)
+== 2026-12-24 05:00:09,030 build_log.py:233 ERROR EasyBuild encountered an error: Installation of zlib-1.3.1-GCCcore-14.2.0.eb failed: Shell command 'make' failed! (at easybuild/main.py:229 in build_and_install_software)

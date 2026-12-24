@@ -1,0 +1,21 @@
+== 2026-12-24 04:28:00,681 build_log.py:330 INFO permissions...
+== 2026-12-24 04:28:00,681 easyblock.py:5007 INFO Starting permissions step
+== 2026-12-24 04:28:00,681 easyconfig.py:1848 INFO Template values: arch='x86_64', builddir='/dev/shm/copilotcli/1.0.129/system-system', installdir='/scratch/alice/easybuild5/software/copilot-cli/1.0.129', module_name='copilot-cli/1.0.129', name='copilot-cli', toolchain_name='system', toolchain_version='system', version='1.0.129', versionprefix='', versionsuffix=''
+== 2026-12-24 04:28:00,681 easyblock.py:5018 INFO Running method permissions_step part of step permissions
+== 2026-12-24 04:28:00,682 build_log.py:330 INFO ... (took < 1 sec)
+== 2026-12-24 04:28:00,682 build_log.py:330 INFO packaging...
+== 2026-12-24 04:28:00,682 easyblock.py:5007 INFO Starting package step
+== 2026-12-24 04:28:00,682 easyblock.py:5018 INFO Running method package_step part of step package
+== 2026-12-24 04:28:00,682 easyblock.py:3470 INFO Skipping package step (not enabled)
+== 2026-12-24 04:28:00,682 tools.py:578 INFO Script to set up build environment for copilot-cli-1.0.129.eb dumped to /scratch/alice/easybuild5/tmp/eb-mfti5ak0/reprod_20261224042751_2729294/copilot-cli-1.0.129.env
+== 2026-12-24 04:28:00,683 easyblock.py:5448 INFO Collecting build stats...
+== 2026-12-24 04:28:00,687 run.py:532 INFO Running shell command in /home/alice/eb-easyconfigs:
+        ldd --version
+== 2026-12-24 04:28:00,752 run.py:651 INFO Shell command completed successfully
+Output (stdout + stderr):
+ldd (GNU libc) 2.34
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+== 2026-12-24 04:28:00,752 easyblock.py:5451 INFO Build stats: OrderedDict([('easybuild-framework_version', '5.4.0'), ('easybuild-easyblocks_version', '5.4.0'), ('timestamp', 1798104480), ('build_time', 9.07), ('command_line', ["--buildpath='/dev/shm'", 'copilot-cli-1.0.129.eb']), ('modules_tool', ('Lmod', '/usr/share/lmod/lmod/libexec/lmod', '9.4.2')), ('hostname', 'node01')])
+== 2026-12-24 04:28:00,752 easyblock.py:5477 INFO Wrote files for reproducibility to /scratch/alice/easybuild5/software/copilot-cli/1.0.129/easybuild/reprod
+== 2026-12-24 04:28:00,753 easyblock.py:403 INFO Closing log for application name copilot-cli version 1.0.129

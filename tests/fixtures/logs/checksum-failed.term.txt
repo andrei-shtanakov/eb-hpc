@@ -1,0 +1,29 @@
+[alice@node01 eb-easyconfigs]$ eb copilot-cli-1.0.129.eb -f
+== Temporary log file in case of crash /scratch/alice/easybuild5/tmp/eb-6o009pd4/easybuild-u1mebqdl.log
+
+WARNING: Found one or more non-allowed loaded (EasyBuild-generated) modules in current environment:
+* EasyBuild/5.4.0
+
+This is not recommended since it may affect the installation procedure(s) performed by EasyBuild.
+
+To make EasyBuild allow particular loaded modules, use the --allow-loaded-modules configuration option.
+To specify action to take when loaded modules are detected, use --detect-loaded-modules={error,ignore,purge,unload,warn}.
+
+See https://docs.easybuild.io/detecting-loaded-modules/ for more information.
+
+== processing EasyBuild easyconfig /home/alice/eb-easyconfigs/easybuild/easyconfigs/c/copilot-cli/copilot-cli-1.0.129.eb
+== building and installing copilot-cli/1.0.129...
+  >> installation prefix: /scratch/alice/easybuild5/software/copilot-cli/1.0.129
+== fetching files and verifying checksums...
+  >> sources:
+  >> /opt/easybuild/sources/c/copilot-cli/copilot-linux-x64.tar.gz [SHA256: 039933c9247686131c4406abb1d439bdbf68103edc1ff585bd70d5b0dc940f72]
+== ... (took < 1 sec)
+== FAILED: Installation ended unsuccessfully: Checksum verification for /opt/easybuild/sources/c/copilot-cli/copilot-linux-x64.tar.gz using 42a1593bd04d5b3fbc7b8042f4ab7160ef4cdf2e637b2e6cc7b8cca71dfb59f6 failed. (took 0 secs)
+== Results of the build can be found in the log file(s) /scratch/alice/easybuild5/tmp/eb-6o009pd4/easybuild-copilot-cli-1.0.129-20261224.043340.qvNnG.log
+== Summary:
+   * [FAILED]  copilot-cli/1.0.129
+
+
+ERROR: Installation of copilot-cli-1.0.129.eb failed: Checksum verification for /opt/easybuild/sources/c/copilot-cli/copilot-linux-x64.tar.gz using 42a1593bd04d5b3fbc7b8042f4ab7160ef4cdf2e637b2e6cc7b8cca71dfb59f6 failed.
+
+[alice@node01 eb-easyconfigs]$

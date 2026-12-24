@@ -1,0 +1,24 @@
+== Temporary log file in case of crash /scratch/alice/eb-dev/logs/easybuild-abc123.log
+== processing EasyBuild easyconfig /home/alice/site-easyconfigs/z/zlib/zlib-1.3.1-GCCcore-14.2.0.eb
+== building and installing zlib/1.3.1-GCCcore-14.2.0...
+== building...
+  >> running shell command:
+        make -j 16
+        [started at: 2026-12-24 05:00:04]
+        [working dir: /dev/shm/alice/eb-build/zlib/1.3.1/GCCcore-14.2.0/zlib-1.3.1]
+        [output and state saved to /scratch/alice/tmp/eb-x1/run-shell-cmd-output/make-y2]
+ERROR: Shell command failed!
+    full command              ->  make -j 16
+    exit code                 ->  2
+    called from               ->  'build_step' function in /apps/eb/easyblocks/generic/configuremake.py (line 402)
+    working directory         ->  /dev/shm/alice/eb-build/zlib/1.3.1/GCCcore-14.2.0/zlib-1.3.1
+    output (stdout + stderr)  ->  /scratch/alice/tmp/eb-x1/run-shell-cmd-output/make-y2/out.txt
+    interactive shell script  ->  /scratch/alice/tmp/eb-x1/run-shell-cmd-output/make-y2/cmd.sh
+
+== ... (took 5 secs)
+== FAILED: Installation ended unsuccessfully (build directory: /dev/shm/alice/eb-build/zlib/1.3.1/GCCcore-14.2.0): build failed (first 300 chars): Shell command 'make' failed! (took 9 secs)
+== Results of the build can be found in the log file(s) /scratch/alice/eb-dev/logs/easybuild-zlib-1.3.1-20261224.050000.AbCdE.log
+== Summary:
+   * [FAILED]  zlib/1.3.1-GCCcore-14.2.0
+
+ERROR: Installation of zlib-1.3.1-GCCcore-14.2.0.eb failed: Shell command 'make' failed!
