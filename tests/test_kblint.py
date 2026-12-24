@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from pathlib import Path
 
 import pytest
@@ -260,3 +261,13 @@ def test_symlinked_note_is_rejected_and_not_read(
     assert [(f["path"], f["code"]) for f in findings] == [
         ("kb/issues/link.md", "symlink")
     ]
+
+
+def test_secret_scan_stays_fast_on_hostile_lines(
+    clean: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = "# A\n\n" + "a_" * 40000 + "\n" + "-" * 40000 + "password\n"
+    write_note(clean, "kb/issues/a.md", VERIFIED, body)
+    started = time.monotonic()
+    assert lint(clean, capsys) == []
+    assert time.monotonic() - started < 2
