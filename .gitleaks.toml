@@ -1,0 +1,7 @@
+# The linter tests contain fake secrets as test data.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "fake secrets used as test data for eb-kb-lint"
+paths = ['''tests/test_kblint\.py''']
