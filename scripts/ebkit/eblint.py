@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import re
 import subprocess
 import sys
@@ -44,6 +45,8 @@ SYSTEM_TOOLCHAIN = {"name": "system", "version": "system"}
 NO_TOOLCHAIN_NAMES = ("system", "dummy")
 SANITY_KEYS = {"files", "dirs"}
 TEMPLATE = re.compile(r"%\(\w+\)s")
+IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+SEARCH_PATHS = ("PATH", "PYTHONPATH")
 HEX = re.compile(r"[0-9a-fA-F]+")
 OLDER_CHECKSUM_LENGTHS = (8, 32, 40, 128)
 CODE_NODES = (
@@ -243,7 +246,15 @@ def _plain_statement(node: ast.stmt) -> bool:
     target = node.targets[0]
     if not isinstance(target, ast.Name) or not _plain_name(target.id):
         return False
+    if target.id == "easyblock":
+        return _simple_easyblock(node.value)
     return target.id not in SAFE_CALLS and _plain_value(node.value)
+
+
+def _simple_easyblock(node: ast.expr) -> bool:
+    """Accept only a literal class name: a dotted one selects a module to import."""
+    value = node.value if isinstance(node, ast.Constant) else None
+    return isinstance(value, str) and bool(IDENTIFIER.fullmatch(value))
 
 
 def _plain_name(name: str) -> bool:
@@ -305,17 +316,21 @@ def check_style(
     """Run ``eb --check-style`` on easyconfig texts with the kit environment.
 
     EasyBuild executes an easyconfig to parse it, so it gets private copies of
-    exactly the texts that were checked, not the files they came from. Returns
+    exactly the texts that were checked, not the files they came from. It runs
+    in a fresh directory, without relative search path entries and without
+    checking OS dependencies, so the caller's directory and the values in the
+    files do not decide what is run. Returns
     the exit code and the escaped tail of the output, with the names of the
     original files. Raises OSError when ``eb`` cannot be started.
     """
-    env = {**environ, **build_env(load_config(repo_root, environ))}
+    env = _child_env({**environ, **build_env(load_config(repo_root, environ))})
     with tempfile.TemporaryDirectory(prefix="eb-lint-") as directory:
         copies = _write_copies(texts, Path(directory))
         try:
             done = subprocess.run(
-                ["eb", "--check-style", *copies],
+                ["eb", "--check-style", "--ignore-osdeps", *copies],
                 env=env,
+                cwd=directory,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 encoding="utf-8",
@@ -330,6 +345,16 @@ def check_style(
         output = output.replace(copy, str(path))
     lines = [clip(escape(line)) for line in output.splitlines() if line.strip()]
     return StyleReport(done.returncode, lines[-MAX_STYLE_LINES:])
+
+
+def _child_env(env: Mapping[str, str]) -> dict[str, str]:
+    """Return ``env`` without empty or relative entries in the search paths."""
+    cleaned = dict(env)
+    for name in SEARCH_PATHS:
+        if name in cleaned:
+            entries = cleaned[name].split(os.pathsep)
+            cleaned[name] = os.pathsep.join(e for e in entries if os.path.isabs(e))
+    return cleaned
 
 
 def _write_copies(texts: Mapping[Path, str], directory: Path) -> dict[str, Path]:
