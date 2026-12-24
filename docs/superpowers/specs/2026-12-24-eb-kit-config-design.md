@@ -103,7 +103,7 @@ extra_robot_paths = easyconfigs
 | `EASYBUILD_INSTALLPATH_SOFTWARE` | `<dev_prefix>/software` (чтобы значение площадки не увело запись из dev-префикса) |
 | `EASYBUILD_INSTALLPATH_MODULES` | `<dev_prefix>/modules` (то же) |
 | `EASYBUILD_REPOSITORYPATH` | `<dev_prefix>/ebfiles_repo` (архив easyconfig-файлов) |
-| `EASYBUILD_SOURCEPATH` | `sourcepath` |
+| `EASYBUILD_SOURCEPATH` | `sourcepath` — список; загрузки пишутся в первый путь, остальные только читаются |
 | `EASYBUILD_BUILDPATH` | `buildpath` |
 | `EASYBUILD_ROBOT_PATHS` | `extra_robot_paths`, затем стандартные пути EasyBuild |
 | `MODULEPATH` | стандартный путь, затем `<dev_prefix>/modules/all` |

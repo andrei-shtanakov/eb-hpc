@@ -36,3 +36,9 @@ def test_no_standard_modulepath(repo: Path) -> None:
 def test_empty_extra_robot_paths_omits_variable(repo: Path) -> None:
     write_local(repo, "[easybuild]\nextra_robot_paths =\n")
     assert "EASYBUILD_ROBOT_PATHS" not in build_env(load_config(repo, ENV))
+
+
+def test_sourcepath_list_keeps_order(repo: Path) -> None:
+    write_local(repo, "[easybuild]\nsourcepath = /scratch/alice/src:/apps/sources\n")
+    env = build_env(load_config(repo, ENV))
+    assert env["EASYBUILD_SOURCEPATH"] == "/scratch/alice/src:/apps/sources"

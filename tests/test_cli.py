@@ -22,6 +22,7 @@ def test_show_json(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert data["dev_prefix"] == "/home/alice/eb-dev"
     assert data["config_files"] == [str(repo / "eb-kit.ini")]
     assert data["standard_modulepath"] == []
+    assert data["sourcepath"] == ["/home/alice/eb-dev/sources"]
     assert data["env"]["EASYBUILD_INSTALLPATH"] == "/home/alice/eb-dev"
     assert set(data) == {
         "config_files",

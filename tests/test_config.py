@@ -15,7 +15,7 @@ def test_defaults(repo: Path) -> None:
     assert cfg.inbox_dir == repo / "inbox"
     assert cfg.dev_prefix == Path("/home/alice/eb-dev")
     assert cfg.dev_modulepath == Path("/home/alice/eb-dev/modules/all")
-    assert cfg.sourcepath == Path("/home/alice/eb-dev/sources")
+    assert cfg.sourcepath == (Path("/home/alice/eb-dev/sources"),)
     assert cfg.buildpath == Path("/home/alice/eb-dev/build")
     assert cfg.extra_robot_paths == (repo / "easyconfigs",)
     assert cfg.standard_modulepath == ()
@@ -26,7 +26,7 @@ def test_local_overrides_and_interpolation_follows(repo: Path) -> None:
     write_local(repo, "[modules]\ndev_prefix = /scratch/alice/dev\n")
     cfg = load_config(repo, ENV)
     assert cfg.dev_prefix == Path("/scratch/alice/dev")
-    assert cfg.sourcepath == Path("/scratch/alice/dev/sources")
+    assert cfg.sourcepath == (Path("/scratch/alice/dev/sources"),)
     assert cfg.config_files == (repo / "eb-kit.ini", repo / "eb-kit.local.ini")
 
 
@@ -79,6 +79,8 @@ def test_environ_value_with_dollar_is_harmless(repo: Path) -> None:
         ("[easybuild]\nbuildpath = ${env:NOPE}/b\n", "NOPE"),
         ("[modules]\ndev_prefix =\n", "dev_prefix"),
         ("not an ini file\n", "eb-kit.local.ini"),
+        ("[modules]\ndev_prefix = /a:/b\n", "dev_prefix"),
+        ("[easybuild]\nbuildpath = /a:/b\n", "buildpath"),
         ("[DEFAULT]\ndev_prefix = /x\n", "DEFAULT"),
         ("[modules]\ndev_prefix = ~no-such-user-xyz/dev\n", "dev_prefix"),
     ],
@@ -151,3 +153,21 @@ def test_environ_modulepath_drops_everything_under_dev_prefix(repo: Path) -> Non
         "MODULEPATH": "/home/alice/eb-dev/modules/Compiler/GCC/14:/apps/modules/all",
     }
     assert load_config(repo, env).standard_modulepath == (Path("/apps/modules/all"),)
+
+
+def test_sourcepath_is_a_list_and_only_the_first_entry_is_written(
+    repo: Path,
+) -> None:
+    write_local(
+        repo,
+        "[modules]\nstandard_modulepath = /apps/modules/all\n"
+        "[easybuild]\nsourcepath = /scratch/alice/sources:/apps\n",
+    )
+    cfg = load_config(repo, ENV)
+    assert cfg.sourcepath == (Path("/scratch/alice/sources"), Path("/apps"))
+
+
+def test_robot_path_may_point_to_a_sibling_checkout(repo: Path) -> None:
+    write_local(repo, "[easybuild]\nextra_robot_paths = ../site-ec:easyconfigs\n")
+    cfg = load_config(repo, ENV)
+    assert cfg.extra_robot_paths == (repo.parent / "site-ec", repo / "easyconfigs")
