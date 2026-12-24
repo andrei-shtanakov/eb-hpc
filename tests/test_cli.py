@@ -16,11 +16,19 @@ from helpers import ENV, write_local
 RUN_ENV = {**ENV, "PATH": os.environ["PATH"]}
 
 
+@pytest.fixture(autouse=True)
+def build_dir(repo: Path, tmp_path: Path) -> Path:
+    """Point the build directory at a place the tests may create."""
+    path = tmp_path / "build"
+    write_local(repo, f"[easybuild]\nbuildpath = {path}\n")
+    return path
+
+
 def test_show_json(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["show", "--json"], ENV, repo) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["dev_prefix"] == "/home/alice/eb-dev"
-    assert data["config_files"] == [str(repo / "eb-kit.ini")]
+    assert data["config_files"][0] == str(repo / "eb-kit.ini")
     assert data["standard_modulepath"] == []
     assert data["sourcepath"] == ["/home/alice/eb-dev/sources"]
     assert data["env"]["EASYBUILD_INSTALLPATH"] == "/home/alice/eb-dev"
@@ -101,6 +109,25 @@ def test_run_overrides_inherited_install_subpaths(repo: Path) -> None:
     env = {**RUN_ENV, "EASYBUILD_INSTALLPATH_MODULES": "/apps/modules"}
     script = 'test "$EASYBUILD_INSTALLPATH_MODULES" = /home/alice/eb-dev/modules'
     assert main(["run", "--", "sh", "-c", script], env, repo) == 0
+
+
+def test_run_creates_private_build_dir(repo: Path, build_dir: Path) -> None:
+    assert main(["run", "--", "true"], RUN_ENV, repo) == 0
+    assert build_dir.stat().st_mode & 0o777 == 0o700
+
+
+def test_run_refuses_unsafe_build_dir(
+    repo: Path, build_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    build_dir.mkdir()
+    build_dir.chmod(0o777)
+    assert main(["run", "--", "true"], RUN_ENV, repo) == 2
+    assert "buildpath" in capsys.readouterr().err
+
+
+def test_show_does_not_create_build_dir(repo: Path, build_dir: Path) -> None:
+    assert main(["show"], ENV, repo) == 0
+    assert not build_dir.exists()
 
 
 def test_run_without_command_is_usage_error(repo: Path) -> None:

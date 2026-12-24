@@ -10,6 +10,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from ebkit.builddir import prepare_build_dir
 from ebkit.config import (
     REPO_ROOT,
     ConfigError,
@@ -38,14 +39,14 @@ def main(
         parser.error("run: a command is required after '--'")
     try:
         config = load_config(repo_root, environ)
+        if args.action == "show":
+            return handle_show(config, as_json=args.json)
+        if args.action == "env":
+            return handle_env(config)
+        return handle_run(config, command, environ)
     except ConfigError as exc:
         print(f"eb-kit: {exc}", file=sys.stderr)
         return EXIT_CONFIG_ERROR
-    if args.action == "show":
-        return handle_show(config, as_json=args.json)
-    if args.action == "env":
-        return handle_env(config)
-    return handle_run(config, command, environ)
 
 
 def handle_show(config: KitConfig, as_json: bool) -> int:
@@ -75,7 +76,11 @@ def handle_env(config: KitConfig) -> int:
 def handle_run(
     config: KitConfig, command: Sequence[str], environ: Mapping[str, str]
 ) -> int:
-    """Run ``command`` with the kit environment and return its exit code."""
+    """Run ``command`` with the kit environment and return its exit code.
+
+    The build directory is created private first; an unsafe one stops the run.
+    """
+    prepare_build_dir(config.buildpath)
     env = {**environ, **build_env(config)}
     try:
         code = subprocess.call(list(command), env=env)
