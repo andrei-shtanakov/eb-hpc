@@ -18,10 +18,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ebkit.config import REPO_ROOT, ConfigError, load_config
+from ebkit.text import clip as _clip
+from ebkit.text import escape as _escape
 
 DEFAULT_CONTEXT = 10
 DEFAULT_MAX_LINES = 60
-MAX_LINE_LENGTH = 300
 EXIT_ERROR = 2
 
 LOG_LINE = re.compile(
@@ -53,9 +54,6 @@ EB_VERSION = re.compile(
 SUCCESS = re.compile(r"^COMPLETED: Installation ended successfully|^Build stats: ")
 FAILURE = re.compile(r"^FAILED: Installation ended unsuccessfully")
 DETAIL = re.compile(r"^\s*(?P<key>.+?)\s+->\s+(?P<value>.*)$")
-UNSAFE_CHARACTER = re.compile(
-    "[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]"
-)
 ERROR_IN_OUTPUT = re.compile(
     r"\b[Ee]rror\b[: ]|\w+Error:|\*\*\* .*Error \d+|undefined reference|\bfatal\b"
     r"|No such file or directory|cannot find -l|Traceback \(most recent call last\)"
@@ -364,25 +362,6 @@ def _excerpt(output: Sequence[str], context: int) -> tuple[int, tuple[str, ...]]
         begin = max(0, first - context)
         end = min(len(output), first + context + 1)
     return begin + 1, tuple(_clip(line) for line in output[begin:end])
-
-
-def _escape(line: str) -> str:
-    """Make control and text-direction characters visible and harmless."""
-    return UNSAFE_CHARACTER.sub(
-        lambda m: (
-            f"\\x{ord(m.group()):02x}"
-            if ord(m.group()) < 0x100
-            else f"\\u{ord(m.group()):04x}"
-        ),
-        line,
-    )
-
-
-def _clip(line: str, limit: int = MAX_LINE_LENGTH) -> str:
-    """Shorten an overlong line and say how much was cut."""
-    if len(line) <= limit:
-        return line
-    return f"{line[:limit]}... [+{len(line) - limit} chars]"
 
 
 def _build_parser() -> argparse.ArgumentParser:

@@ -34,3 +34,11 @@ def hide_shared_ancestors(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> No
         return os.stat_result(fields)
 
     monkeypatch.setattr(os, "stat", fake_stat)
+
+
+def write_note(repo: Path, relpath: str, frontmatter: str, body: str = "") -> Path:
+    """Write a note with the given frontmatter lines below a test repository."""
+    path = repo / relpath
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"---\n{frontmatter.strip()}\n---\n{body}")
+    return path
