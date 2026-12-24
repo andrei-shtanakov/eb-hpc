@@ -55,8 +55,14 @@ def test_show_text_lists_every_env_key(
     assert "dev_prefix = /home/alice/eb-dev" in out
 
 
-def test_env_is_safe_to_eval(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    write_local(repo, "[modules]\ndev_prefix = /scratch/my dev's\n")
+def test_env_is_safe_to_eval(
+    repo: Path, build_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_local(
+        repo,
+        f"[modules]\ndev_prefix = /scratch/my dev's\n"
+        f"[easybuild]\nbuildpath = {build_dir}\n",
+    )
     assert main(["env"], ENV, repo) == 0
     exports = capsys.readouterr().out
     assert all(line.startswith("export ") for line in exports.splitlines())
@@ -123,6 +129,17 @@ def test_run_refuses_unsafe_build_dir(
     build_dir.chmod(0o777)
     assert main(["run", "--", "true"], RUN_ENV, repo) == 2
     assert "buildpath" in capsys.readouterr().err
+
+
+def test_env_refuses_unsafe_build_dir(
+    repo: Path, build_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    build_dir.mkdir()
+    build_dir.chmod(0o777)
+    assert main(["env"], ENV, repo) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "buildpath" in captured.err
 
 
 def test_show_does_not_create_build_dir(repo: Path, build_dir: Path) -> None:

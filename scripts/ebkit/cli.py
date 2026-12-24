@@ -67,7 +67,12 @@ def handle_show(config: KitConfig, as_json: bool) -> int:
 
 
 def handle_env(config: KitConfig) -> int:
-    """Print ``export`` lines for ``eval "$(eb-kit env)"``."""
+    """Print ``export`` lines for ``eval "$(eb-kit env)"``.
+
+    The build directory is checked first, as in ``run``: an unsafe one yields
+    an error and no export lines.
+    """
+    prepare_build_dir(config.buildpath)
     for key, value in build_env(config).items():
         print(f"export {key}={shlex.quote(value)}")
     return 0
