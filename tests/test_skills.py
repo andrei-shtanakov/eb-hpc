@@ -1,0 +1,47 @@
+"""Checks of the Copilot CLI skills shipped with the kit."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+from ebkit.config import REPO_ROOT
+from ebkit.notes import parse_frontmatter
+
+SKILLS = sorted((REPO_ROOT / ".github" / "skills").glob("*/SKILL.md"))
+KIT_COMMAND = re.compile(r"`(eb-[a-z-]+)\b")
+SKILL_NAMES = {path.parent.name for path in SKILLS}
+
+
+def test_skills_exist() -> None:
+    assert SKILL_NAMES == {"eb-diagnose", "eb-kb-capture"}
+
+
+@pytest.mark.parametrize("path", SKILLS, ids=lambda path: path.parent.name)
+def test_skill_is_well_formed(path: Path) -> None:
+    text = path.read_text()
+    meta, body, _ = parse_frontmatter(text)
+    assert set(meta) == {"name", "description"}
+    assert meta["name"].value == path.parent.name
+    assert re.fullmatch(r"[a-z][a-z0-9-]*", path.parent.name)
+    description = meta["description"].value
+    assert isinstance(description, str) and 40 <= len(description) <= 1024
+    # A plain YAML scalar must not contain ": " or " #".
+    assert ": " not in description and " #" not in description
+    assert len(text.split("\n")) <= 500
+    assert body.strip()
+
+
+@pytest.mark.parametrize("path", SKILLS, ids=lambda path: path.parent.name)
+def test_skill_names_only_existing_commands(path: Path) -> None:
+    commands = set(KIT_COMMAND.findall(path.read_text())) - SKILL_NAMES
+    assert commands
+    for command in commands:
+        assert (REPO_ROOT / "scripts" / command).is_file(), command
+
+
+def test_agents_file_names_only_existing_scripts() -> None:
+    text = (REPO_ROOT / "AGENTS.md").read_text()
+    for script in set(re.findall(r"`(scripts/eb-[a-z-]+)", text)):
+        assert (REPO_ROOT / script).is_file(), script
