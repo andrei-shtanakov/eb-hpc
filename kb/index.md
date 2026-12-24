@@ -28,4 +28,4 @@ tags: [easybuild]
 
 ## Пакеты
 
-Пока пусто.
+- [OpenEye Toolkits 2026.1.0 внутри PythonDS/v1.6](software/OpenEye-toolkits/OpenEye-toolkits-2026.1.0-PythonDS-v1.6.md)
