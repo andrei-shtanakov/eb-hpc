@@ -164,6 +164,9 @@ def test_duplicate_aliases_and_titles(
         ("export API_KEY=abcd1234efgh5678", "secret"),
         ("password = hunter2hunter2", "secret"),
         ("DB_PASSWORD=hunter2hunter2", "secret"),
+        ("config: password=hunter2hunter2", "secret"),
+        ("https://host.example/?token=abcdefgh12345678", "secret"),
+        ("--env=DB_PASSWORD=hunter2hunter2", "secret"),
         ("my-token: abcdefgh12345678", "secret"),
         ('"api_key": "abcdefgh12345678"', "secret"),
         ("password: <placeholder> password: hunter2hunter2", "secret"),
@@ -266,7 +269,15 @@ def test_symlinked_note_is_rejected_and_not_read(
 def test_secret_scan_stays_fast_on_hostile_lines(
     clean: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    body = "# A\n\n" + "a_" * 40000 + "\n" + "-" * 40000 + "password\n"
+    body = (
+        "# A\n\n"
+        + "a_" * 40000
+        + "\n"
+        + "-" * 40000
+        + "password\n"
+        + "a=" * 40000
+        + "\n"
+    )
     write_note(clean, "kb/issues/a.md", VERIFIED, body)
     started = time.monotonic()
     assert lint(clean, capsys) == []

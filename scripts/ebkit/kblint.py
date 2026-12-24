@@ -81,8 +81,12 @@ ALLOW_MARKER = "kb-lint: allow"
 PLACEHOLDER = re.compile(r"<[^>]*>|\$\{?\w+\}?|\*+|x{3,}|\.{3,}", re.IGNORECASE)
 # An identifier is matched once from its start, so a long line stays cheap;
 # whether the identifier names a secret is decided separately.
+# The value sits in a lookahead, so an assignment inside a value
+# ("config: password=...") is still examined; its length is bounded to keep
+# lines such as "a=a=a=..." cheap.
 ASSIGNMENT = re.compile(
-    r"(?<![\w-])(?P<name>[\w-]+)[\"']?\s*[:=]\s*[\"']?(?P<value>[^\s\"']{8,})"
+    r"(?<![\w-])(?P<name>[\w-]+)[\"']?\s*[:=]"
+    r"(?=\s*[\"']?(?P<value>[^\s\"']{8,200}))"
 )
 SECRET_NAME = re.compile(
     r"(?i)(?:^|[_-])(?:pass(?:word|wd)?|secret|token|api[_-]?key)(?:$|[_-])"
