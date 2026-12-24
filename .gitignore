@@ -11,3 +11,8 @@ wheels/
 
 # Local cluster paths
 eb-kit.local.ini
+
+# Obsidian: personal state and the derived index
+kb/.obsidian/workspace*
+kb/.obsidian/cache
+kb/.index/

@@ -237,6 +237,8 @@ def _check_separate(key: str, paths: Iterable[Path], standard: Iterable[Path]) -
     into a standard path is caught as well.
     """
     entries = [(entry, entry.resolve()) for entry in standard]
+    if not entries:
+        return
     for path in paths:
         real = path.resolve()
         for entry, std in entries:
