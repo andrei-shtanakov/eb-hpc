@@ -142,6 +142,15 @@ def test_env_refuses_unsafe_build_dir(
     assert "buildpath" in captured.err
 
 
+def test_run_exports_the_physical_build_path(repo: Path, tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    real.mkdir(mode=0o700)
+    (tmp_path / "link").symlink_to(real)
+    write_local(repo, f"[easybuild]\nbuildpath = {tmp_path}/link/eb-build\n")
+    script = f'test "$EASYBUILD_BUILDPATH" = "{real.resolve()}/eb-build"'
+    assert main(["run", "--", "sh", "-c", script], RUN_ENV, repo) == 0
+
+
 def test_show_does_not_create_build_dir(repo: Path, build_dir: Path) -> None:
     assert main(["show"], ENV, repo) == 0
     assert not build_dir.exists()

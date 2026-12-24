@@ -18,7 +18,7 @@ PRIVATE_MODE = 0o700
 OTHERS_WRITE = stat.S_IWGRP | stat.S_IWOTH
 
 
-def prepare_build_dir(path: Path) -> None:
+def prepare_build_dir(path: Path) -> Path:
     """Create ``path`` if needed and make sure only the current user controls it.
 
     The directory itself must be a real directory of the current user that
@@ -26,6 +26,10 @@ def prepare_build_dir(path: Path) -> None:
     a sticky directory of root or the current user, and every directory between
     such an ancestor and ``path`` must belong to the current user or root and
     must not let others rename its entries. Raises ``ConfigError`` otherwise.
+
+    Returns the physical path of the directory. Building there, rather than
+    under the path as written, keeps later changes of symbolic links on the
+    way from redirecting the build.
     """
     uid = os.getuid()
     _create_private(path)
@@ -35,8 +39,10 @@ def prepare_build_dir(path: Path) -> None:
             f"buildpath: {path} is writable by other users; run: chmod 700 {path}"
         )
     # The path as written and the physical path behind its symbolic links.
-    for candidate in dict.fromkeys((path, Path(os.path.realpath(path)))):
+    physical = Path(os.path.realpath(path))
+    for candidate in dict.fromkeys((path, physical)):
         _check_ancestors(candidate, uid)
+    return physical
 
 
 def _check_ancestors(path: Path, uid: int) -> None:

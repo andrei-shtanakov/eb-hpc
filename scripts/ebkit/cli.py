@@ -72,8 +72,7 @@ def handle_env(config: KitConfig) -> int:
     The build directory is checked first, as in ``run``: an unsafe one yields
     an error and no export lines.
     """
-    prepare_build_dir(config.buildpath)
-    for key, value in build_env(config).items():
+    for key, value in _checked_env(config).items():
         print(f"export {key}={shlex.quote(value)}")
     return 0
 
@@ -85,14 +84,19 @@ def handle_run(
 
     The build directory is created private first; an unsafe one stops the run.
     """
-    prepare_build_dir(config.buildpath)
-    env = {**environ, **build_env(config)}
+    env = {**environ, **_checked_env(config)}
     try:
         code = subprocess.call(list(command), env=env)
     except FileNotFoundError:
         print(f"eb-kit: command not found: {command[0]}", file=sys.stderr)
         return EXIT_NOT_FOUND
     return SIGNAL_EXIT_BASE - code if code < 0 else code
+
+
+def _checked_env(config: KitConfig) -> dict[str, str]:
+    """Return the kit environment with the verified physical build path."""
+    physical = prepare_build_dir(config.buildpath)
+    return {**build_env(config), "EASYBUILD_BUILDPATH": str(physical)}
 
 
 def _build_parser() -> argparse.ArgumentParser:
