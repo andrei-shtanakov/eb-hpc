@@ -16,7 +16,7 @@ def test_defaults(repo: Path) -> None:
     assert cfg.dev_prefix == Path("/home/alice/eb-dev")
     assert cfg.dev_modulepath == Path("/home/alice/eb-dev/modules/all")
     assert cfg.sourcepath == Path("/home/alice/eb-dev/sources")
-    assert cfg.buildpath == Path("/tmp/alice/eb-build")
+    assert cfg.buildpath == Path("/home/alice/eb-dev/build")
     assert cfg.extra_robot_paths == (repo / "easyconfigs",)
     assert cfg.standard_modulepath == ()
     assert cfg.config_files == (repo / "eb-kit.ini",)
