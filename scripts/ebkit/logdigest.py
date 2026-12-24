@@ -53,6 +53,9 @@ EB_VERSION = re.compile(
 SUCCESS = re.compile(r"^COMPLETED: Installation ended successfully|^Build stats: ")
 FAILURE = re.compile(r"^FAILED: Installation ended unsuccessfully")
 DETAIL = re.compile(r"^\s*(?P<key>.+?)\s+->\s+(?P<value>.*)$")
+UNSAFE_CHARACTER = re.compile(
+    "[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]"
+)
 ERROR_IN_OUTPUT = re.compile(
     r"\b[Ee]rror\b[: ]|\w+Error:|\*\*\* .*Error \d+|undefined reference|\bfatal\b"
     r"|No such file or directory|cannot find -l|Traceback \(most recent call last\)"
@@ -134,7 +137,8 @@ def parse_log(text: str, context: int = DEFAULT_CONTEXT) -> Digest:
     command: FailedCommand | None = None
     failed = succeeded = False
 
-    for record in _records(text.splitlines()):
+    # Only a newline ends a line: other separators may hide forged records.
+    for record in _records(line.rstrip("\r") for line in text.split("\n")):
         head = record.head
         _note(found, "eb_version", EB_VERSION.search(head))
         _note(found, "easyconfig", EASYCONFIG.search(head), basename=True)
@@ -217,7 +221,7 @@ def render_text(digest: Digest, max_lines: int = DEFAULT_MAX_LINES) -> str:
             f"output (lines {command.excerpt_start}-{last} of {command.output_lines}):"
         )
         lines += [f"  | {line}" for line in command.excerpt]
-    lines = [_clip(line) for line in lines]
+    lines = [_clip(_escape(line)) for line in lines]
     if len(lines) > max_lines:
         omitted = len(lines) - max_lines + 1
         lines = lines[: max_lines - 1]
@@ -249,8 +253,10 @@ def _read_source(
 def _records(lines: Iterable[str]) -> list[_Record]:
     """Group lines into records; a line that starts no record continues one.
 
-    A log with timestamps starts records only at timestamped lines, so command
-    output inside it cannot be mistaken for a message of EasyBuild.
+    A log with timestamps starts records only at timestamped lines, so ordinary
+    command output is not taken for a message of EasyBuild. Output that imitates
+    the log format exactly cannot be told apart: the digest is a reading aid over
+    untrusted text, not a verified record.
     """
     lines = list(lines)
     pattern = LOG_LINE if any(LOG_LINE.match(line) for line in lines) else TERMINAL_LINE
@@ -358,6 +364,18 @@ def _excerpt(output: Sequence[str], context: int) -> tuple[int, tuple[str, ...]]
         begin = max(0, first - context)
         end = min(len(output), first + context + 1)
     return begin + 1, tuple(_clip(line) for line in output[begin:end])
+
+
+def _escape(line: str) -> str:
+    """Make control and text-direction characters visible and harmless."""
+    return UNSAFE_CHARACTER.sub(
+        lambda m: (
+            f"\\x{ord(m.group()):02x}"
+            if ord(m.group()) < 0x100
+            else f"\\u{ord(m.group()):04x}"
+        ),
+        line,
+    )
 
 
 def _clip(line: str, limit: int = MAX_LINE_LENGTH) -> str:

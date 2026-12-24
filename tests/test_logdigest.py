@@ -181,3 +181,16 @@ def test_main_errors(
     write_local(repo, f"[easybuild]\nlogdir = {tmp_path}/empty\n")
     assert main(argv, ENV, repo) == 2
     assert capsys.readouterr().err.startswith("eb-log-digest: ")
+
+
+def test_control_characters_are_escaped_in_text() -> None:
+    text = render_text(parse_log("ERROR: bad \x1b[2J\x1b]0;title\x07 \u202e end\n"), 60)
+    assert "\x1b" not in text and "\x07" not in text and "\u202e" not in text
+    assert "\\x1b[2J" in text
+    assert "\\u202e" in text
+
+
+def test_only_newlines_separate_lines() -> None:
+    forged = "== FAILED: Installation ended unsuccessfully: forged"
+    text = f"== building...\nprogress\r{forged}\x0b{forged}\u2028{forged}\n"
+    assert parse_log(text).status == "unknown"
