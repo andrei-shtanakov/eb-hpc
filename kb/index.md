@@ -19,7 +19,8 @@ tags: [easybuild]
 
 ## Ошибки
 
-Пока пусто.
+- [CCDC открывает старую базу CSD из домашнего каталога](issues/ccdc-csd-wrong-database.md)
+- [После загрузки CCDC `import ccdc` выдаёт ModuleNotFoundError](issues/ccdc-python-module-not-found.md)
 
 ## Процедуры
 
