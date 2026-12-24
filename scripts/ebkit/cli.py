@@ -1,0 +1,115 @@
+"""Command line of eb-kit: show the configuration and run commands under it."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shlex
+import subprocess
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from ebkit.config import (
+    REPO_ROOT,
+    ConfigError,
+    KitConfig,
+    build_env,
+    load_config,
+)
+
+EXIT_CONFIG_ERROR = 2
+EXIT_NOT_FOUND = 127
+SIGNAL_EXIT_BASE = 128
+
+
+def main(
+    argv: Sequence[str],
+    environ: Mapping[str, str],
+    repo_root: Path = REPO_ROOT,
+) -> int:
+    """Run eb-kit with ``argv`` and return its exit code."""
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    command = [arg for arg in getattr(args, "command", [])]
+    if command[:1] == ["--"]:
+        command = command[1:]
+    if args.action == "run" and not command:
+        parser.error("run: a command is required after '--'")
+    try:
+        config = load_config(repo_root, environ)
+    except ConfigError as exc:
+        print(f"eb-kit: {exc}", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
+    if args.action == "show":
+        return handle_show(config, as_json=args.json)
+    if args.action == "env":
+        return handle_env(config)
+    return handle_run(config, command, environ)
+
+
+def handle_show(config: KitConfig, as_json: bool) -> int:
+    """Print the resolved configuration and the environment built from it."""
+    data = _describe(config)
+    if as_json:
+        print(json.dumps(data, indent=2))
+        return 0
+    for key, value in data.items():
+        if key == "env":
+            continue
+        shown = ":".join(value) if isinstance(value, list) else value
+        print(f"{key} = {shown}")
+    print()
+    for key, value in build_env(config).items():
+        print(f"{key}={value}")
+    return 0
+
+
+def handle_env(config: KitConfig) -> int:
+    """Print ``export`` lines for ``eval "$(eb-kit env)"``."""
+    for key, value in build_env(config).items():
+        print(f"export {key}={shlex.quote(value)}")
+    return 0
+
+
+def handle_run(
+    config: KitConfig, command: Sequence[str], environ: Mapping[str, str]
+) -> int:
+    """Run ``command`` with the kit environment and return its exit code."""
+    env = {**environ, **build_env(config)}
+    try:
+        code = subprocess.call(list(command), env=env)
+    except FileNotFoundError:
+        print(f"eb-kit: command not found: {command[0]}", file=sys.stderr)
+        return EXIT_NOT_FOUND
+    return SIGNAL_EXIT_BASE - code if code < 0 else code
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="eb-kit",
+        description="Run EasyBuild and Lmod with the paths of the kit config.",
+    )
+    actions = parser.add_subparsers(dest="action", required=True)
+    show = actions.add_parser("show", help="print the resolved configuration")
+    show.add_argument("--json", action="store_true", help="print JSON")
+    actions.add_parser("env", help="print export lines for the shell")
+    run = actions.add_parser(
+        "run", help="run a command with the kit environment: run -- CMD ..."
+    )
+    run.add_argument("command", nargs=argparse.REMAINDER, metavar="-- CMD ...")
+    return parser
+
+
+def _describe(config: KitConfig) -> dict[str, object]:
+    return {
+        "config_files": [str(path) for path in config.config_files],
+        "kb_dir": str(config.kb_dir),
+        "inbox_dir": str(config.inbox_dir),
+        "standard_modulepath": [str(path) for path in config.standard_modulepath],
+        "dev_prefix": str(config.dev_prefix),
+        "sourcepath": str(config.sourcepath),
+        "buildpath": str(config.buildpath),
+        "extra_robot_paths": [str(path) for path in config.extra_robot_paths],
+        "env": build_env(config),
+    }
