@@ -46,9 +46,9 @@ NO_TOOLCHAIN_NAMES = ("system", "dummy")
 SANITY_KEYS = {"files", "dirs"}
 TEMPLATE = re.compile(r"%\(\w+\)s")
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-EASYBLOCK_LINE = re.compile(r"^[ \t]*easyblock[ \t]*[=:].*$", re.MULTILINE)
 SIMPLE_EASYBLOCK_LINE = re.compile(
-    r"""[ \t]*easyblock[ \t]*=[ \t]*(['"])[A-Za-z_][A-Za-z0-9_]*\1[ \t]*(#.*)?"""
+    r"""^easyblock[ \t]*=[ \t]*(['"])[A-Za-z_][A-Za-z0-9_]*\1[ \t]*(#.*)?$""",
+    re.MULTILINE,
 )
 SEARCH_PATHS = ("PATH", "PYTHONPATH")
 HEX = re.compile(r"[0-9a-fA-F]+")
@@ -235,12 +235,11 @@ def is_plain(text: str) -> bool:
     builtins and methods without keyword arguments. Only such a file is
     handed to EasyBuild, which executes an easyconfig to parse it.
 
-    EasyBuild finds ``easyblock`` by searching the raw text, so every line
-    that looks like its assignment, even inside a string, must name a plain
-    class.
+    EasyBuild finds ``easyblock`` by searching the raw text. So the word may
+    occur only in unindented lines that assign a plain class name, and
+    nowhere else, not even in a string or a comment.
     """
-    lines = EASYBLOCK_LINE.findall(text)
-    if not all(SIMPLE_EASYBLOCK_LINE.fullmatch(line) for line in lines):
+    if "easyblock" in SIMPLE_EASYBLOCK_LINE.sub("", text):
         return False
     try:
         tree = ast.parse(text)

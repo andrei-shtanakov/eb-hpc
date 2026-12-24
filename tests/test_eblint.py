@@ -492,6 +492,10 @@ def test_check_style_does_not_get_files_with_code_findings(
         "easyblock = local_name",
         'local_d = """\neasyblock = \'evil.module.Block\'\n"""',
         '"""\n  easyblock: evil.module.Block\n"""',
+        'local_d = """\n\x0ceasyblock = \'evil.module.Block\'\n"""',
+        'local_d = """\n\x0beasyblock\x0b= \'evil.module.Block\'\n"""',
+        'local_d = """\n\u00a0easyblock\u00a0= \'evil.module.Block\'\n"""',
+        'local_d = """\neasyblock\n= \'evil.module.Block\'\n"""',
     ],
 )
 def test_check_style_gets_only_files_of_plain_assignments(
