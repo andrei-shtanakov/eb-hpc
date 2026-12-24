@@ -359,7 +359,9 @@ def fake_eb(directory: Path, exit_code: int) -> dict[str, str]:
         "#!/bin/sh\n"
         f'echo "$@" > {directory}/args\n'
         f'echo "$EASYBUILD_ROBOT_PATHS" > {directory}/robot\n'
+        f'cat "$2" > {directory}/seen\n'
         'printf "style \\033[31mreport\\n"\n'
+        'echo "$2:1:1: W291 trailing whitespace"\n'
         f"exit {exit_code}\n"
     )
     script.chmod(0o755)
@@ -372,7 +374,10 @@ def test_check_style_runs_eb_with_the_kit_environment(
     path = write_eb(repo / "ec")
     environ = fake_eb(repo, 0)
     assert main([str(path), "--check-style"], environ, repo) == 0
-    assert (repo / "args").read_text().split() == ["--check-style", str(path)]
+    option, passed = (repo / "args").read_text().split()
+    assert option == "--check-style"
+    assert Path(passed).name == path.name
+    assert (repo / "seen").read_text() == GOOD
     assert str(repo / "easyconfigs") in (repo / "robot").read_text()
     out = capsys.readouterr().out
     assert "style \\x1b[31mreport" in out
@@ -386,7 +391,10 @@ def test_check_style_failure_fails_the_run(
     assert main([str(path), "--check-style", "--json"], fake_eb(repo, 1), repo) == 1
     data = json.loads(capsys.readouterr().out)
     assert data["check_style"]["exit_code"] == 1
-    assert data["check_style"]["output"] == ["style \\x1b[31mreport"]
+    assert data["check_style"]["output"] == [
+        "style \\x1b[31mreport",
+        f"{path}:1:1: W291 trailing whitespace",
+    ]
 
 
 def test_check_style_skips_files_that_do_not_parse(repo: Path) -> None:
@@ -443,26 +451,56 @@ def test_line_break_from_the_file_cannot_forge_a_finding(
     assert "\\n" in out[0]
 
 
-def test_check_style_passes_absolute_paths(
+def test_check_style_gets_a_private_copy_of_the_checked_text(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     write_eb(repo / "ec", name="-r.eb")
     monkeypatch.chdir(repo / "ec")
     main([".", "--check-style"], fake_eb(repo, 0), repo)
-    assert (repo / "args").read_text().split() == [
-        "--check-style",
-        str(repo / "ec" / "-r.eb"),
-    ]
+    passed = Path((repo / "args").read_text().split()[1])
+    assert passed.is_absolute()
+    assert passed.name == "-r.eb"
+    assert repo not in passed.parents
+    assert not passed.exists()
 
 
 def test_check_style_does_not_get_files_with_code_findings(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    good = write_eb(repo / "ec")
+    write_eb(repo / "ec")
     write_eb(repo / "ec", GOOD + "import os\n", "zlib-1.3.1-GCCcore-13.3.0.eb.d/x.eb")
     assert main([str(repo / "ec"), "--check-style"], fake_eb(repo, 0), repo) == 1
-    assert (repo / "args").read_text().split() == ["--check-style", str(good)]
+    args = (repo / "args").read_text().split()
+    assert [Path(arg).name for arg in args[1:]] == [GOOD_NAME]
     assert "warning [style-skipped]" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "local_x = sorted(['a'], key=print)",
+        "str = print",
+        "local_x = [v for v in ['1']]",
+        "local_x = '{0.real}'.format(1)",
+        "local_x = version.upper",
+        "local_x = sources[0]",
+        "if version:\n    local_x = 1",
+        "local_x = f'{version}'",
+    ],
+)
+def test_check_style_gets_only_files_of_plain_assignments(
+    repo: Path, line: str
+) -> None:
+    path = write_eb(repo / "ec", GOOD + line + "\n")
+    main([str(path), "--check-style"], fake_eb(repo, 0), repo)
+    assert not (repo / "args").exists()
+
+
+def test_check_style_accepts_common_expressions(repo: Path) -> None:
+    text = GOOD + "local_x = '-'.join(['a', str(1)]) + 'v%s' % version\n"
+    path = write_eb(repo / "ec", text)
+    assert main([str(path), "--check-style"], fake_eb(repo, 0), repo) == 0
+    assert (repo / "seen").read_text() == text
 
 
 def test_check_style_does_not_start_eb_for_code_findings_only(repo: Path) -> None:

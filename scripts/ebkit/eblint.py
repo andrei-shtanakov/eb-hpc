@@ -11,10 +11,10 @@ from __future__ import annotations
 import argparse
 import ast
 import json
-import os
 import re
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -82,6 +82,11 @@ SAFE_METHODS = frozenset(
     {"join", "format", "lower", "upper", "title", "capitalize", "zfill", "split"}
     | {"rsplit", "replace", "strip", "lstrip", "rstrip", "startswith", "endswith"}
     | {"get", "items", "keys", "values", "copy", "append", "extend", "update"}
+)
+PLAIN_METHODS = SAFE_METHODS - {"format"}
+NOT_PLAIN = (
+    "not passed to eb --check-style: only files of plain assignments are, "
+    "because EasyBuild executes the file"
 )
 PARSE_ERRORS = (SyntaxError, ValueError, RecursionError, MemoryError)
 LITERAL_ERRORS = (*PARSE_ERRORS, TypeError)
@@ -155,18 +160,21 @@ def main(
     args = _build_parser().parse_args(argv)
     findings: list[Finding] = []
     files = list(_expand(args.paths, findings))
-    parsed = []
+    plain: dict[Path, str] = {}
     for path in files:
-        found = lint_file(path)
+        found, text = _lint(path)
         findings.extend(found)
-        if not any(f.code in ("read", "syntax") for f in found):
-            parsed.append(path)
+        if text is None:
+            continue
+        if is_plain(text):
+            plain[path] = text
+        elif args.check_style:
+            shown = _one_line(str(path))
+            findings.append(Finding(shown, 1, WARNING, "style-skipped", NOT_PLAIN))
     style = None
-    if args.check_style:
-        parsed = _without_code(parsed, findings)
-    if args.check_style and parsed:
+    if args.check_style and plain:
         try:
-            style = check_style(parsed, environ, repo_root)
+            style = check_style(plain, environ, repo_root)
         except (ConfigError, OSError) as exc:
             print(escape(f"eb-lint: {exc}"), file=sys.stderr)
             return EXIT_ERROR
@@ -187,26 +195,13 @@ def main(
     return EXIT_FINDINGS if failed else 0
 
 
-def _without_code(files: Sequence[Path], findings: list[Finding]) -> list[Path]:
-    """Return the files without code findings; record the ones left out.
-
-    EasyBuild executes an easyconfig to parse it, so a file with code that
-    needs review is not handed to ``eb``.
-    """
-    flagged = {f.path for f in findings if f.code == "code"}
-    kept = []
-    for path in files:
-        shown = _one_line(str(path))
-        if shown not in flagged:
-            kept.append(path)
-            continue
-        message = "not passed to eb --check-style: review the code findings first"
-        findings.append(Finding(shown, 1, WARNING, "style-skipped", message))
-    return kept
-
-
 def lint_file(path: Path) -> list[Finding]:
     """Check one easyconfig file and return what is wrong with it."""
+    return _lint(path)[0]
+
+
+def _lint(path: Path) -> tuple[list[Finding], str | None]:
+    """Return the findings of a file and its text, if it parsed."""
     shown = _one_line(str(path))
     try:
         if path.stat().st_size > MAX_FILE_SIZE:
@@ -214,12 +209,74 @@ def lint_file(path: Path) -> list[Finding]:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else exc
-        return [Finding(shown, 1, ERROR, "read", _one_line(f"cannot read: {reason}"))]
+        message = _one_line(f"cannot read: {reason}")
+        return [Finding(shown, 1, ERROR, "read", message)], None
     issues = sorted(lint_text(text, path), key=lambda issue: issue.line)
-    return [
+    findings = [
         Finding(shown, i.line, i.severity, i.code, clip(_one_line(i.message)))
         for i in issues
     ]
+    parsed = not any(issue.code == "syntax" for issue in issues)
+    return findings, text if parsed else None
+
+
+def is_plain(text: str) -> bool:
+    """Tell whether an easyconfig holds nothing but plain assignments.
+
+    Everything is refused unless listed here: assignments of constants,
+    containers, names, ``+`` and ``%`` expressions and calls of a few
+    builtins and methods without keyword arguments. Only such a file is
+    handed to EasyBuild, which executes an easyconfig to parse it.
+    """
+    try:
+        tree = ast.parse(text)
+        return all(_plain_statement(node) for node in tree.body)
+    except PARSE_ERRORS:
+        return False
+
+
+def _plain_statement(node: ast.stmt) -> bool:
+    if isinstance(node, ast.Expr):
+        return isinstance(node.value, ast.Constant)
+    if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+        return False
+    target = node.targets[0]
+    if not isinstance(target, ast.Name) or not _plain_name(target.id):
+        return False
+    return target.id not in SAFE_CALLS and _plain_value(node.value)
+
+
+def _plain_name(name: str) -> bool:
+    return name not in UNSAFE_NAMES and not name.startswith("__")
+
+
+def _plain_value(node: ast.expr) -> bool:
+    if isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, ast.Name):
+        return _plain_name(node.id)
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        return all(_plain_value(item) for item in node.elts)
+    if isinstance(node, ast.Dict):
+        items = [*node.keys, *node.values]
+        return all(item is not None and _plain_value(item) for item in items)
+    if isinstance(node, ast.BinOp):
+        operands = _plain_value(node.left) and _plain_value(node.right)
+        return isinstance(node.op, (ast.Add, ast.Mod)) and operands
+    if isinstance(node, ast.Call):
+        return _plain_call(node)
+    return False
+
+
+def _plain_call(node: ast.Call) -> bool:
+    func = node.func
+    if isinstance(func, ast.Name):
+        known = func.id in SAFE_CALLS
+    elif isinstance(func, ast.Attribute):
+        known = func.attr in PLAIN_METHODS and _plain_value(func.value)
+    else:
+        known = False
+    return known and not node.keywords and all(map(_plain_value, node.args))
 
 
 def lint_text(text: str, path: Path) -> Iterator[Issue]:
@@ -243,31 +300,51 @@ def lint_text(text: str, path: Path) -> Iterator[Issue]:
 
 
 def check_style(
-    files: Sequence[Path], environ: Mapping[str, str], repo_root: Path
+    texts: Mapping[Path, str], environ: Mapping[str, str], repo_root: Path
 ) -> StyleReport:
-    """Run ``eb --check-style`` on ``files`` with the kit environment.
+    """Run ``eb --check-style`` on easyconfig texts with the kit environment.
 
-    EasyBuild executes the files to parse them. The paths are passed absolute,
-    so a file name cannot be taken for an option. Returns the exit code and the
-    escaped tail of the output. Raises OSError when ``eb`` cannot be started.
+    EasyBuild executes an easyconfig to parse it, so it gets private copies of
+    exactly the texts that were checked, not the files they came from. Returns
+    the exit code and the escaped tail of the output, with the names of the
+    original files. Raises OSError when ``eb`` cannot be started.
     """
     env = {**environ, **build_env(load_config(repo_root, environ))}
-    command = ["eb", "--check-style", *(os.path.abspath(path) for path in files)]
-    try:
-        done = subprocess.run(
-            command,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
-    except FileNotFoundError:
-        message = "--check-style needs the 'eb' command, which was not found"
-        raise OSError(message) from None
-    lines = [clip(escape(line)) for line in done.stdout.splitlines() if line.strip()]
+    with tempfile.TemporaryDirectory(prefix="eb-lint-") as directory:
+        copies = _write_copies(texts, Path(directory))
+        try:
+            done = subprocess.run(
+                ["eb", "--check-style", *copies],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+        except FileNotFoundError:
+            message = "--check-style needs the 'eb' command, which was not found"
+            raise OSError(message) from None
+    output = done.stdout
+    for copy, path in copies.items():
+        output = output.replace(copy, str(path))
+    lines = [clip(escape(line)) for line in output.splitlines() if line.strip()]
     return StyleReport(done.returncode, lines[-MAX_STYLE_LINES:])
+
+
+def _write_copies(texts: Mapping[Path, str], directory: Path) -> dict[str, Path]:
+    """Write each text under its file name in a directory of its own.
+
+    Returns the original path of every copy.
+    """
+    copies = {}
+    for number, (path, text) in enumerate(texts.items()):
+        folder = directory / str(number)
+        folder.mkdir()
+        copy = folder / path.name
+        copy.write_text(text, encoding="utf-8")
+        copies[str(copy)] = path
+    return copies
 
 
 def _parameters(tree: ast.Module, path: Path) -> tuple[Parameters, list[Issue]]:
@@ -518,7 +595,7 @@ def _code_kind(node: ast.AST) -> str | None:
     """Say what in ``node`` can run code beyond plain values, if anything."""
     if isinstance(node, CODE_NODES):
         return f"a {type(node).__name__} statement"
-    if isinstance(node, ast.Name) and node.id in UNSAFE_NAMES:
+    if isinstance(node, ast.Name) and not _plain_name(node.id):
         return f"the name {node.id}"
     if isinstance(node, ast.Attribute) and node.attr.startswith("__"):
         return f"the attribute {node.attr}"
@@ -624,7 +701,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "also run 'eb --check-style' with the kit environment; "
-            "EasyBuild executes the files, so those with code findings are left out"
+            "EasyBuild executes the files, so only plain assignments are passed"
         ),
     )
     return parser
