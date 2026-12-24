@@ -1,7 +1,29 @@
 [project]
 name = "eb-hpc"
 version = "0.1.0"
-description = "Add your description here"
+description = "Copilot CLI kit for EasyBuild module development"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.9"
 dependencies = []
+
+[tool.pytest.ini_options]
+pythonpath = ["scripts"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pyrefly]
+project-includes = ["scripts", "tests"]
+search-path = ["scripts", "tests"]
+
+[dependency-groups]
+dev = [
+    "pyrefly>=1.5.3",
+    "pytest>=8.4.2",
+    "ruff>=0.17.8",
+]
