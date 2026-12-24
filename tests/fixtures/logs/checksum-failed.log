@@ -1,0 +1,39 @@
+== 2026-12-24 04:33:40,930 build_log.py:330 INFO fetching files and verifying checksums...
+== 2026-12-24 04:33:40,931 easyblock.py:5007 INFO Starting fetch step
+== 2026-12-24 04:33:40,931 easyconfig.py:1829 INFO Generating template values...
+== 2026-12-24 04:33:40,931 easyconfig.py:1848 INFO Template values: arch='x86_64', bitbucket_account='copilot-cli', builddir='/dev/shm/copilotcli/1.0.129/system-system', github_account='copilot-cli', installdir='/scratch/alice/easybuild5/software/copilot-cli/1.0.129', module_name='copilot-cli/1.0.129', name='copilot-cli', nameletter='c', nameletterlower='c', namelower='copilot-cli', parallel='16', rpath_enabled='true', software_commit='', start_dir='/dev/shm/copilotcli/1.0.129/system-system', sysroot='', toolchain_name='system', toolchain_version='system', version='1.0.129', version_major='1', version_major_minor='1.0', version_major_minor_patch='1.0.129', version_minor='0', version_minor_patch='0.129', version_patch='129', versionprefix='', versionsuffix=''
+== 2026-12-24 04:33:40,939 easyblock.py:5018 INFO Running method checksum_step part of step fetch
+== 2026-12-24 04:33:41,043 build_log.py:233 ERROR EasyBuild encountered an error: Checksum verification for /opt/easybuild/sources/c/copilot-cli/copilot-linux-x64.tar.gz using 42a1593bd04d5b3fbc7b8042f4ab7160ef4cdf2e637b2e6cc7b8cca71dfb59f6 failed. (at easybuild/framework/easyblock.py:2963 in checksum_step)
+Callstack:
+        easybuild/framework/easyblock.py:2963 in checksum_step
+        easybuild/framework/easyblock.py:5034 in run_step
+        easybuild/framework/easyblock.py:5193 in run_all_steps
+        easybuild/framework/easyblock.py:5381 in build_and_install_one
+        easybuild/main.py:184 in build_and_install_software
+        easybuild/main.py:630 in process_eb_args
+        easybuild/main.py:814 in main
+        easybuild/main.py:872 in main_with_hooks
+        easybuild/main.py:891 in <module>
+== 2026-12-24 04:33:41,043 build_log.py:330 INFO ... (took < 1 sec)
+== 2026-12-24 04:33:41,044 filetools.py:2180 INFO Removing lock /scratch/alice/easybuild5/software/.locks/_scratch_alice_easybuild5_software_copilot-cli_1.0.129.lock...
+== 2026-12-24 04:33:41,044 filetools.py:431 INFO Path /scratch/alice/easybuild5/software/.locks/_scratch_alice_easybuild5_software_copilot-cli_1.0.129.lock successfully removed.
+== 2026-12-24 04:33:41,044 filetools.py:2184 INFO Lock removed: /scratch/alice/easybuild5/software/.locks/_scratch_alice_easybuild5_software_copilot-cli_1.0.129.lock
+== 2026-12-24 04:33:41,044 easyblock.py:403 INFO Closing log for application name copilot-cli version 1.0.129
+== 2026-12-24 04:33:41,044 build_log.py:330 INFO FAILED: Installation ended unsuccessfully: Checksum verification for /opt/easybuild/sources/c/copilot-cli/copilot-linux-x64.tar.gz using 42a1593bd04d5b3fbc7b8042f4ab7160ef4cdf2e637b2e6cc7b8cca71dfb59f6 failed. (took 0 secs)
+== 2026-12-24 04:33:41,044 build_log.py:330 INFO Results of the build can be found in the log file(s) /scratch/alice/easybuild5/tmp/eb-6o009pd4/easybuild-copilot-cli-1.0.129-20261224.043340.qvNnG.log
+== 2026-12-24 04:33:41,045 build_log.py:233 ERROR EasyBuild encountered an error: Checksum verification for /opt/easybuild/sources/c/copilot-cli/copilot-linux-x64.tar.gz using 42a1593bd04d5b3fbc7b8042f4ab7160ef4cdf2e637b2e6cc7b8cca71dfb59f6 failed. (at easybuild/main.py:187 in build_and_install_software)
+Callstack:
+        easybuild/main.py:187 in build_and_install_software
+        easybuild/main.py:630 in process_eb_args
+        easybuild/main.py:814 in main
+        easybuild/main.py:872 in main_with_hooks
+        easybuild/main.py:891 in <module>
+== 2026-12-24 04:33:41,047 build_log.py:330 INFO Summary:
+   * [FAILED]  copilot-cli/1.0.129
+== 2026-12-24 04:33:41,049 build_log.py:233 ERROR EasyBuild encountered an error: Installation of copilot-cli-1.0.129.eb failed: Checksum verification for /opt/easybuild/sources/c/copilot-cli/copilot-linux-x64.tar.gz using 42a1593bd04d5b3fbc7b8042f4ab7160ef4cdf2e637b2e6cc7b8cca71dfb59f6 failed. (at easybuild/main.py:229 in build_and_install_software)
+Callstack:
+        easybuild/main.py:229 in build_and_install_software
+        easybuild/main.py:630 in process_eb_args
+        easybuild/main.py:814 in main
+        easybuild/main.py:872 in main_with_hooks
+        easybuild/main.py:891 in <module>
