@@ -1,0 +1,563 @@
+"""Static check of easyconfig files, without EasyBuild.
+
+An easyconfig is Python code. It is parsed here and never executed, so a
+file from an untrusted source can be checked safely. Values that are not
+plain literals cannot be known without running the file; checks that need
+them are skipped.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import re
+import subprocess
+import sys
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from ebkit.config import REPO_ROOT, ConfigError, build_env, load_config
+from ebkit.text import clip, escape
+
+EXIT_FINDINGS = 1
+EXIT_ERROR = 2
+MAX_FILE_SIZE = 1 << 20
+MAX_STYLE_LINES = 60
+MAX_CODE_FINDINGS = 5
+SUFFIX = ".eb"
+ERROR = "error"
+WARNING = "warning"
+
+MANDATORY = ("name", "version", "homepage", "description", "toolchain")
+TEXT_PARAMETERS = ("name", "version", "homepage", "description")
+# Deprecated in EasyBuild 5.0, to be removed in 6.0.
+DEPRECATED = {
+    "parallel": "use max_parallel",
+    "modextrapaths_append": "use modextrapaths",
+    "allow_append_abs_path": "use modextrapaths",
+    "allow_prepend_abs_path": "use modextrapaths",
+}
+SYSTEM_TOOLCHAIN = {"name": "system", "version": "system"}
+NO_TOOLCHAIN_NAMES = ("system", "dummy")
+SANITY_KEYS = {"files", "dirs"}
+TEMPLATE = re.compile(r"%\(\w+\)s")
+HEX = re.compile(r"[0-9a-fA-F]+")
+OLDER_CHECKSUM_LENGTHS = (8, 32, 40, 128)
+CODE_NODES = (
+    ast.Import,
+    ast.ImportFrom,
+    ast.FunctionDef,
+    ast.AsyncFunctionDef,
+    ast.ClassDef,
+    ast.While,
+    ast.With,
+    ast.Try,
+)
+CODE_CALLS = ("exec", "eval", "open", "compile", "__import__", "getattr")
+PARSE_ERRORS = (SyntaxError, ValueError, RecursionError, MemoryError)
+LITERAL_ERRORS = (*PARSE_ERRORS, TypeError)
+
+
+class _Computed:
+    """Marks a value that cannot be known without running the file."""
+
+
+COMPUTED = _Computed()
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One problem found in an easyconfig file."""
+
+    path: str
+    line: int
+    severity: str
+    code: str
+    message: str
+
+
+@dataclass(frozen=True)
+class Issue:
+    """A finding before the file it belongs to is attached."""
+
+    line: int
+    severity: str
+    code: str
+    message: str
+
+
+@dataclass(frozen=True)
+class StyleReport:
+    """Result of ``eb --check-style``: exit code and escaped output tail."""
+
+    exit_code: int
+    output: list[str]
+
+
+@dataclass(frozen=True)
+class Parameters:
+    """Top-level assignments of an easyconfig file."""
+
+    values: Mapping[str, object]
+    lines: Mapping[str, int]
+    path: Path
+
+    def literal(self, name: str) -> object:
+        """Return the value of ``name``; None if absent or computed."""
+        value = self.values.get(name)
+        return None if value is COMPUTED else value
+
+    def text(self, name: str) -> str | None:
+        """Return the value of ``name`` if it is a string."""
+        value = self.values.get(name)
+        return value if isinstance(value, str) else None
+
+    def line(self, name: str) -> int:
+        """Return the line where ``name`` is assigned, or 1."""
+        return self.lines.get(name, 1)
+
+
+def main(
+    argv: Sequence[str],
+    environ: Mapping[str, str],
+    repo_root: Path = REPO_ROOT,
+) -> int:
+    """Run eb-lint with ``argv`` and return its exit code."""
+    args = _build_parser().parse_args(argv)
+    findings: list[Finding] = []
+    files = list(_expand(args.paths, findings))
+    parsed = []
+    for path in files:
+        found = lint_file(path)
+        findings.extend(found)
+        if not any(f.code in ("read", "syntax") for f in found):
+            parsed.append(path)
+    style = None
+    if args.check_style and parsed:
+        try:
+            style = check_style(parsed, environ, repo_root)
+        except (ConfigError, OSError) as exc:
+            print(escape(f"eb-lint: {exc}"), file=sys.stderr)
+            return EXIT_ERROR
+    errors = sum(f.severity == ERROR for f in findings)
+    warnings = len(findings) - errors
+    if args.json:
+        data = {
+            "files": len(files),
+            "errors": errors,
+            "warnings": warnings,
+            "findings": [asdict(f) for f in findings],
+            "check_style": asdict(style) if style else None,
+        }
+        print(json.dumps(data, indent=2))
+    else:
+        _print_text(findings, len(files), errors, warnings, style)
+    failed = errors or (args.strict and warnings) or (style and style.exit_code)
+    return EXIT_FINDINGS if failed else 0
+
+
+def lint_file(path: Path) -> list[Finding]:
+    """Check one easyconfig file and return what is wrong with it."""
+    shown = escape(str(path))
+    try:
+        if path.stat().st_size > MAX_FILE_SIZE:
+            raise OSError(f"larger than {MAX_FILE_SIZE} bytes")
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else exc
+        return [Finding(shown, 1, ERROR, "read", escape(f"cannot read: {reason}"))]
+    issues = sorted(lint_text(text, path), key=lambda issue: issue.line)
+    return [
+        Finding(shown, i.line, i.severity, i.code, clip(escape(i.message)))
+        for i in issues
+    ]
+
+
+def lint_text(text: str, path: Path) -> Iterator[Issue]:
+    """Yield the problems of an easyconfig given as text.
+
+    ``path`` supplies the file name to compare with the parameters and the
+    directory where patch files are expected.
+    """
+    try:
+        tree = ast.parse(text)
+    except PARSE_ERRORS as exc:
+        line = getattr(exc, "lineno", None) or 1
+        reason = getattr(exc, "msg", None) or type(exc).__name__
+        yield Issue(line, ERROR, "syntax", f"not valid Python: {reason}")
+        return
+    params, duplicates = _parameters(tree, path)
+    yield from duplicates
+    for check in CHECKS:
+        yield from check(params)
+    yield from _check_code(tree)
+
+
+def check_style(
+    files: Sequence[Path], environ: Mapping[str, str], repo_root: Path
+) -> StyleReport:
+    """Run ``eb --check-style`` on ``files`` with the kit environment.
+
+    Returns the exit code and the escaped tail of the output. Raises OSError
+    when ``eb`` cannot be started.
+    """
+    env = {**environ, **build_env(load_config(repo_root, environ))}
+    command = ["eb", "--check-style", *map(str, files)]
+    try:
+        done = subprocess.run(
+            command,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+    except FileNotFoundError:
+        message = "--check-style needs the 'eb' command, which was not found"
+        raise OSError(message) from None
+    lines = [clip(escape(line)) for line in done.stdout.splitlines() if line.strip()]
+    return StyleReport(done.returncode, lines[-MAX_STYLE_LINES:])
+
+
+def _parameters(tree: ast.Module, path: Path) -> tuple[Parameters, list[Issue]]:
+    values: dict[str, object] = {}
+    lines: dict[str, int] = {}
+    duplicates = []
+    for node in tree.body:
+        if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+            continue
+        target = node.targets[0]
+        if not isinstance(target, ast.Name):
+            continue
+        name = target.id
+        if name in values and not name.startswith(("local_", "_")):
+            message = f"{name} is assigned again; first on line {lines[name]}"
+            duplicates.append(Issue(node.lineno, WARNING, "duplicate", message))
+        values[name] = _value(node.value)
+        lines[name] = node.lineno
+    return Parameters(values, lines, path), duplicates
+
+
+def _value(node: ast.expr) -> object:
+    if isinstance(node, ast.Name) and node.id == "SYSTEM":
+        return dict(SYSTEM_TOOLCHAIN)
+    try:
+        return ast.literal_eval(node)
+    except LITERAL_ERRORS:
+        pass
+    try:
+        return _sequence(node)
+    except RecursionError:
+        return COMPUTED
+
+
+def _sequence(node: ast.expr) -> object:
+    """Return a list or tuple whose computed items are marked, else the mark.
+
+    The length of ``sources = [SOURCE_TAR_GZ]`` is known this way.
+    """
+    if isinstance(node, ast.List):
+        return [_value(item) for item in node.elts]
+    if isinstance(node, ast.Tuple):
+        return tuple(_value(item) for item in node.elts)
+    return COMPUTED
+
+
+def _check_mandatory(params: Parameters) -> Iterator[Issue]:
+    for name in MANDATORY:
+        if name not in params.values:
+            message = f"mandatory parameter {name} is not set"
+            yield Issue(1, ERROR, "required", message)
+    for name in TEXT_PARAMETERS:
+        value = params.literal(name)
+        if value is not None and not isinstance(value, str):
+            message = f"{name} must be a string"
+            yield Issue(params.line(name), ERROR, "type", message)
+
+
+def _check_toolchain(params: Parameters) -> Iterator[Issue]:
+    value = params.literal("toolchain")
+    if value is None:
+        return
+    line = params.line("toolchain")
+    if _toolchain(params) is None:
+        message = "toolchain must be SYSTEM or a dict with name and version"
+        yield Issue(line, ERROR, "type", message)
+    elif isinstance(value, dict) and value.get("name") == "dummy":
+        message = "the dummy toolchain was removed in EasyBuild 5; use SYSTEM"
+        yield Issue(line, ERROR, "toolchain", message)
+
+
+def _toolchain(params: Parameters) -> tuple[str, str] | None:
+    """Return the literal toolchain name and version, if well formed."""
+    value = params.literal("toolchain")
+    if not isinstance(value, dict):
+        return None
+    name, version = value.get("name"), value.get("version")
+    if not isinstance(name, str) or not isinstance(version, str):
+        return None
+    return name, version
+
+
+def _check_filename(params: Parameters) -> Iterator[Issue]:
+    name, version = params.text("name"), params.text("version")
+    toolchain = _toolchain(params)
+    if name is None or version is None or toolchain is None:
+        return
+    parts = [name, "-", params.values.get("versionprefix", ""), version]
+    if toolchain[0] not in NO_TOOLCHAIN_NAMES:
+        parts += ["-", toolchain[0], "-", toolchain[1]]
+    parts += [params.values.get("versionsuffix", ""), SUFFIX]
+    pattern = "".join(_part_pattern(part) for part in parts)
+    if re.fullmatch(pattern, params.path.name):
+        return
+    expected = "".join(part if isinstance(part, str) else "*" for part in parts)
+    message = f"file name does not match the parameters; expected {expected}"
+    yield Issue(params.line("name"), ERROR, "filename", message)
+
+
+def _part_pattern(part: object) -> str:
+    """Return a regex for one part of the file name; a template is any text."""
+    if not isinstance(part, str):
+        return ".*"
+    return ".+".join(re.escape(piece) for piece in TEMPLATE.split(part))
+
+
+def _check_sanity_paths(params: Parameters) -> Iterator[Issue]:
+    value = params.literal("sanity_check_paths")
+    if value is None:
+        return
+    line = params.line("sanity_check_paths")
+    if not isinstance(value, dict) or set(value) != SANITY_KEYS:
+        message = "sanity_check_paths must be a dict with exactly files and dirs"
+        yield Issue(line, ERROR, "sanity-paths", message)
+    elif not value["files"] and not value["dirs"]:
+        message = "sanity_check_paths needs a non-empty files or dirs"
+        yield Issue(line, ERROR, "sanity-paths", message)
+
+
+def _check_deprecated(params: Parameters) -> Iterator[Issue]:
+    for name, advice in DEPRECATED.items():
+        if name in params.values:
+            message = f"{name} is deprecated in EasyBuild 5; {advice}"
+            yield Issue(params.line(name), WARNING, "deprecated", message)
+
+
+def _check_checksums(params: Parameters) -> Iterator[Issue]:
+    yield from _check_extension_checksums(params)
+    sources = params.values.get("sources", [])
+    patches = params.values.get("patches", [])
+    if "checksums" not in params.values:
+        if sources or patches:
+            line = params.line("sources" if sources else "patches")
+            message = "sources or patches are listed without checksums"
+            yield Issue(line, WARNING, "checksums", message)
+        return
+    checksums = params.literal("checksums")
+    line = params.line("checksums")
+    older = _older_checksums(checksums)
+    if older:
+        message = f"{older} checksum(s) are not SHA256, the type EasyBuild 5 uses"
+        yield Issue(line, WARNING, "checksums", message)
+    if "data_sources" in params.values:
+        return
+    if not isinstance(sources, list) or not isinstance(patches, list):
+        return
+    if not isinstance(checksums, list):
+        return
+    files = len(sources) + len(patches)
+    if files != len(checksums):
+        message = f"{len(checksums)} checksum(s) for {files} sources and patches"
+        yield Issue(line, WARNING, "checksums", message)
+
+
+def _check_extension_checksums(params: Parameters) -> Iterator[Issue]:
+    extensions = params.literal("exts_list")
+    if not isinstance(extensions, list):
+        return
+    options = [
+        item
+        for extension in extensions
+        if isinstance(extension, tuple)
+        for item in extension
+        if isinstance(item, dict)
+    ]
+    older = sum(_older_checksums(item.get("checksums")) for item in options)
+    if older:
+        message = (
+            f"{older} checksum(s) in exts_list are not SHA256, "
+            "the type EasyBuild 5 uses"
+        )
+        yield Issue(params.line("exts_list"), WARNING, "checksums", message)
+
+
+def _older_checksums(value: object) -> int:
+    """Count the checksums in ``value`` that have the length of an older type."""
+    return sum(
+        1
+        for text in _strings(value)
+        if HEX.fullmatch(text) and len(text) in OLDER_CHECKSUM_LENGTHS
+    )
+
+
+def _check_hardcoded_version(params: Parameters) -> Iterator[Issue]:
+    version = params.text("version")
+    if version is None or len(version) < 3:
+        return
+    written = re.compile(rf"(?<![\d.]){re.escape(version)}(?!\.?\d)")
+    for name in ("sources", "source_urls"):
+        if any(written.search(text) for text in _strings(params.literal(name))):
+            message = f"{name} spells out the version; use %(version)s"
+            yield Issue(params.line(name), WARNING, "hardcoded-version", message)
+
+
+def _check_moduleclass(params: Parameters) -> Iterator[Issue]:
+    if "moduleclass" not in params.values:
+        message = "moduleclass is not set; the module lands in the base class"
+        yield Issue(1, WARNING, "moduleclass", message)
+
+
+def _check_patches(params: Parameters) -> Iterator[Issue]:
+    patches = params.literal("patches")
+    if not isinstance(patches, list):
+        return
+    known = {
+        "name": params.text("name"),
+        "version": params.text("version"),
+        "namelower": (params.text("name") or "").lower() or None,
+    }
+    for entry in patches:
+        name = _patch_name(entry, known)
+        if name is None or (params.path.parent / name).is_file():
+            continue
+        message = f"patch file {name} is not next to the easyconfig"
+        yield Issue(params.line("patches"), WARNING, "patch-missing", message)
+
+
+def _patch_name(entry: object, known: Mapping[str, str | None]) -> str | None:
+    """Return the resolved file name of a patch entry, if it can be known."""
+    if isinstance(entry, (tuple, list)) and entry:
+        entry = entry[0]
+    elif isinstance(entry, dict):
+        entry = entry.get("name")
+    if not isinstance(entry, str):
+        return None
+    for key, value in known.items():
+        if value is not None:
+            entry = entry.replace(f"%({key})s", value)
+    if TEMPLATE.search(entry) or Path(entry).name != entry or entry in ("", ".", ".."):
+        return None
+    return entry
+
+
+def _check_code(tree: ast.Module) -> Iterator[Issue]:
+    found = 0
+    for node in ast.walk(tree):
+        what = _code_kind(node)
+        if what is None:
+            continue
+        found += 1
+        if found > MAX_CODE_FINDINGS:
+            return
+        message = f"{what} runs when EasyBuild parses the file; review it"
+        yield Issue(getattr(node, "lineno", 1), WARNING, "code", message)
+
+
+def _code_kind(node: ast.AST) -> str | None:
+    if isinstance(node, CODE_NODES):
+        return f"a {type(node).__name__} statement"
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in CODE_CALLS
+    ):
+        return f"a call of {node.func.id}()"
+    return None
+
+
+CHECKS = (
+    _check_mandatory,
+    _check_toolchain,
+    _check_filename,
+    _check_sanity_paths,
+    _check_deprecated,
+    _check_checksums,
+    _check_hardcoded_version,
+    _check_moduleclass,
+    _check_patches,
+)
+
+
+def _strings(value: object) -> Iterator[str]:
+    """Yield every string inside nested lists, tuples and dict values."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _strings(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _strings(item)
+
+
+def _expand(paths: Iterable[str], findings: list[Finding]) -> Iterator[Path]:
+    """Yield the easyconfig files named by ``paths``, searching directories."""
+    for raw in paths:
+        path = Path(raw)
+        if not path.is_dir():
+            yield path
+            continue
+        found = sorted(p for p in path.rglob(f"*{SUFFIX}") if p.is_file())
+        if not found:
+            message = "no easyconfig files in this directory"
+            findings.append(Finding(escape(raw), 1, ERROR, "read", message))
+        yield from found
+
+
+def _print_text(
+    findings: Sequence[Finding],
+    files: int,
+    errors: int,
+    warnings: int,
+    style: StyleReport | None,
+) -> None:
+    for f in findings:
+        print(f"{f.path}:{f.line}: {f.severity} [{f.code}] {f.message}")
+    if style is not None:
+        print(f"eb --check-style: exit code {style.exit_code}")
+        for line in style.output:
+            print(f"  {line}")
+    print(
+        f"{_count(files, 'file')}, {_count(errors, 'error')}, "
+        f"{_count(warnings, 'warning')}"
+    )
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}{'' if number == 1 else 's'}"
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="eb-lint",
+        description=(
+            "Check easyconfig files without EasyBuild. "
+            "The files are parsed, never executed."
+        ),
+    )
+    parser.add_argument(
+        "paths", nargs="+", metavar="PATH", help="easyconfig file or directory"
+    )
+    parser.add_argument("--json", action="store_true", help="print JSON")
+    parser.add_argument(
+        "--strict", action="store_true", help="fail on warnings as well"
+    )
+    parser.add_argument(
+        "--check-style",
+        action="store_true",
+        help="also run 'eb --check-style' with the kit environment",
+    )
+    return parser

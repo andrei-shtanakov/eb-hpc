@@ -5,7 +5,8 @@ GitHub Copilot CLI. План проекта: `easybuild-copilot-cli-plan.md`.
 
 Сейчас готовы слой конфигурации (`scripts/eb-kit`), разбор логов
 (`scripts/eb-log-digest`), база знаний (`scripts/eb-kb-search`,
-`scripts/eb-kb-lint`, `scripts/eb-kb-new`) и два скилла Copilot CLI
+`scripts/eb-kb-lint`, `scripts/eb-kb-new`), статическая проверка
+easyconfig-файлов (`scripts/eb-lint`) и два скилла Copilot CLI
 (`eb-diagnose`, `eb-kb-capture`).
 
 ## Пути
@@ -68,6 +69,39 @@ eval "$(scripts/eb-kit env)"        # то же окружение для руч
 вызывается через `bash -lc`.
 
 Скрипты работают на Python 3.9 без сторонних пакетов.
+
+## Проверка easyconfig-файлов
+
+```bash
+scripts/eb-lint путь/к/файлу.eb       # один или несколько файлов
+scripts/eb-lint easybuild/easyconfigs # все *.eb в каталоге
+scripts/eb-lint --strict --json файл.eb
+scripts/eb-lint --check-style файл.eb # дополнительно eb --check-style
+```
+
+Скрипт проверяет файл без EasyBuild: разбирает его как Python и ничего не
+выполняет, поэтому годится и для чужого файла. Значения, которые нельзя узнать
+без выполнения (например, собранные из локальных переменных), не проверяются.
+
+| Код | Уровень | Что проверяется |
+| --- | --- | --- |
+| `syntax`, `read` | ошибка | файл читается и разбирается как Python |
+| `required`, `type` | ошибка | заданы `name`, `version`, `homepage`, `description`, `toolchain`, и они нужного типа |
+| `toolchain` | ошибка | тулчейн `dummy`, удалённый в EasyBuild 5 |
+| `filename` | ошибка | имя файла равно `<name>-<version>[-<toolchain>][<versionsuffix>].eb` |
+| `sanity-paths` | ошибка | в `sanity_check_paths` ровно ключи `files` и `dirs`, один из них не пуст |
+| `deprecated` | предупреждение | параметры, устаревшие в EasyBuild 5: `parallel`, `modextrapaths_append`, `allow_append_abs_path`, `allow_prepend_abs_path` |
+| `checksums` | предупреждение | контрольных сумм нет, их число не равно числу исходников и патчей, тип не SHA256 |
+| `hardcoded-version` | предупреждение | версия записана в `sources` или `source_urls` вместо `%(version)s` |
+| `patch-missing` | предупреждение | файла патча нет рядом с easyconfig-файлом |
+| `duplicate` | предупреждение | параметр присвоен дважды |
+| `moduleclass` | предупреждение | `moduleclass` не задан |
+| `code` | предупреждение | в файле есть `import`, определение функции или вызов вроде `open()`: это выполнится при разборе файла в EasyBuild |
+
+Код возврата 0 — ошибок нет, 1 — есть ошибки (с `--strict` — и предупреждения,
+с `--check-style` — и ненулевой код `eb`), 2 — неверные аргументы или `eb` не
+найден. `--check-style` запускает `eb` с путями кита и только для файлов,
+которые разобрались.
 
 ## Разбор логов
 
