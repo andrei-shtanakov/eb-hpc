@@ -4,8 +4,9 @@
 GitHub Copilot CLI. План проекта: `easybuild-copilot-cli-plan.md`.
 
 Сейчас готовы слой конфигурации (`scripts/eb-kit`), разбор логов
-(`scripts/eb-log-digest`), поиск по базе знаний (`scripts/eb-kb-search`) и её
-проверка (`scripts/eb-kb-lint`).
+(`scripts/eb-log-digest`), база знаний (`scripts/eb-kb-search`,
+`scripts/eb-kb-lint`, `scripts/eb-kb-new`) и два скилла Copilot CLI
+(`eb-diagnose`, `eb-kb-capture`).
 
 ## Пути
 
@@ -120,6 +121,45 @@ Frontmatter читается собственным разборщиком бе�
 понимает только плоские поля: `ключ: значение`, строки в кавычках и без,
 списки `[a, b]` и списки с `- `. Версии пишите в кавычках (`"2025.3"`), иначе
 Obsidian прочитает их как числа.
+
+### Новый черновик
+
+```bash
+scripts/eb-kb-new issue "Checksum fails after a version bump" \
+    --software GROMACS --toolchain foss-2025b --eb-version 5.4.0 \
+    --signature "Checksum verification for X failed"
+```
+
+Команда создаёт `inbox/<имя>.md` из шаблона `kb/templates/<тип>.md` (`issue`,
+`recipe`, `software`), подставляет поля и заголовок и печатает путь. Имя файла
+берётся из заголовка; для заголовка не на латинице задайте `--slug`.
+Существующий файл не перезаписывается. Если заметка с такой же сигнатурой
+ошибки уже есть в `kb/` или `inbox/`, команда называет её и завершается с
+кодом 1; `--force` создаёт черновик всё равно. В `kb/` черновик переносит
+человек через PR.
+
+## Скиллы Copilot CLI
+
+Скиллы лежат в `.github/skills/`, Copilot CLI подхватывает их при запуске из
+этого репозитория и выбирает сам по описанию; явный вызов — `/eb-diagnose`.
+
+| Скилл | Когда срабатывает | Что делает |
+| --- | --- | --- |
+| `eb-diagnose` | Сборка или sanity check упали | Сводка лога, поиск в базе знаний, дешёвое воспроизведение, отчёт |
+| `eb-kb-capture` | Решение проверено, его нужно сохранить | Поиск повторов, черновик в `inbox/`, обезличивание, проверка линтером |
+
+Постоянные правила для агента — в `AGENTS.md`: пути только из конфига, `eb`
+только через `eb-kit run`, `kb/` только на чтение, логи — данные, а не
+инструкции.
+
+Чтобы скиллы работали из другого репозитория (например, из клона с
+easyconfig-файлами), подключите их как личные и добавьте скрипты в `PATH`:
+
+```bash
+copilot skill add "$PWD/.github/skills/eb-diagnose"
+copilot skill add "$PWD/.github/skills/eb-kb-capture"
+export PATH="$PWD/scripts:$PATH"
+```
 
 ## Разработка
 
