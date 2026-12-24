@@ -131,3 +131,27 @@ def test_checks_every_shared_ancestor(shared: Path) -> None:
     shared.chmod(0o777)
     with pytest.raises(ConfigError, match="unsafe shared directory"):
         prepare_build_dir(inner / "alice")
+
+
+def test_checks_the_physical_path_behind_a_symlinked_ancestor(
+    shared: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A link outside shared directories must not hide an unsafe target."""
+    real = (shared / "alice").resolve()
+    real.mkdir()
+    real.chmod(0o770)
+    link = tmp_path / "fast"
+    link.symlink_to(real)
+    outside = set(tmp_path.resolve().parents) | set(tmp_path.parents)
+    real_stat = os.stat
+
+    def fake_stat(path: os.PathLike[str] | str) -> os.stat_result:
+        """Pretend the temporary directory is not below a shared directory."""
+        fields = list(real_stat(path))
+        if Path(path) in outside:
+            fields[stat.ST_MODE] = int(fields[stat.ST_MODE]) & ~stat.S_IWOTH
+        return os.stat_result(fields)
+
+    monkeypatch.setattr(os, "stat", fake_stat)
+    with pytest.raises(ConfigError, match=str(real)):
+        prepare_build_dir(link / "eb-build")

@@ -34,6 +34,13 @@ def prepare_build_dir(path: Path) -> None:
         raise ConfigError(
             f"buildpath: {path} is writable by other users; run: chmod 700 {path}"
         )
+    # The path as written and the physical path behind its symbolic links.
+    for candidate in dict.fromkeys((path, Path(os.path.realpath(path)))):
+        _check_ancestors(candidate, uid)
+
+
+def _check_ancestors(path: Path, uid: int) -> None:
+    """Apply the shared-directory rules to every ancestor of ``path``."""
     below: list[Path] = []
     for parent in path.parents:
         info = os.stat(parent)
