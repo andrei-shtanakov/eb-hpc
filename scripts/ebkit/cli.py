@@ -110,6 +110,7 @@ def _describe(config: KitConfig) -> dict[str, object]:
         "dev_prefix": str(config.dev_prefix),
         "sourcepath": [str(path) for path in config.sourcepath],
         "buildpath": str(config.buildpath),
+        "logdir": str(config.logdir),
         "extra_robot_paths": [str(path) for path in config.extra_robot_paths],
         "env": build_env(config),
     }

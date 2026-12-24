@@ -22,7 +22,7 @@ ENV_SECTION = "env"
 SCHEMA: Mapping[str, tuple[str, ...]] = {
     "kb": ("kb_dir", "inbox_dir"),
     "modules": ("standard_modulepath", "dev_prefix"),
-    "easybuild": ("sourcepath", "buildpath", "extra_robot_paths"),
+    "easybuild": ("sourcepath", "buildpath", "logdir", "extra_robot_paths"),
 }
 MAY_BE_EMPTY = frozenset({"standard_modulepath", "extra_robot_paths"})
 DEV_SUBDIRS = ("software", "modules", "modules/all", "ebfiles_repo")
@@ -33,6 +33,8 @@ ENV_KEYS: tuple[str, ...] = (
     "EASYBUILD_REPOSITORYPATH",
     "EASYBUILD_SOURCEPATH",
     "EASYBUILD_BUILDPATH",
+    "EASYBUILD_TMP_LOGDIR",
+    "EASYBUILD_FAILED_INSTALL_LOGS_PATH",
     "EASYBUILD_ROBOT_PATHS",
     "MODULEPATH",
 )
@@ -54,6 +56,7 @@ class KitConfig:
     dev_prefix: Path
     sourcepath: tuple[Path, ...]
     buildpath: Path
+    logdir: Path
     extra_robot_paths: tuple[Path, ...]
 
     @property
@@ -100,11 +103,13 @@ def load_config(repo_root: Path, environ: Mapping[str, str]) -> KitConfig:
     if not sourcepath:
         raise ConfigError("key 'sourcepath' in [easybuild] must not be empty")
     buildpath = path_of("easybuild", "buildpath")
+    logdir = path_of("easybuild", "logdir")
     written = {
         "dev_prefix": (dev_prefix, *(dev_prefix / sub for sub in DEV_SUBDIRS)),
         # EasyBuild downloads only into the first entry; the rest are read.
         "sourcepath": sourcepath[:1],
         "buildpath": (buildpath,),
+        "logdir": (logdir,),
     }
     for key, paths in written.items():
         _check_separate(key, paths, standard)
@@ -117,6 +122,7 @@ def load_config(repo_root: Path, environ: Mapping[str, str]) -> KitConfig:
         dev_prefix=dev_prefix,
         sourcepath=sourcepath,
         buildpath=buildpath,
+        logdir=logdir,
         extra_robot_paths=paths_of("easybuild", "extra_robot_paths"),
     )
 
@@ -139,6 +145,8 @@ def build_env(config: KitConfig) -> dict[str, str]:
         "EASYBUILD_REPOSITORYPATH": str(config.dev_prefix / "ebfiles_repo"),
         "EASYBUILD_SOURCEPATH": ":".join(map(str, config.sourcepath)),
         "EASYBUILD_BUILDPATH": str(config.buildpath),
+        "EASYBUILD_TMP_LOGDIR": str(config.logdir),
+        "EASYBUILD_FAILED_INSTALL_LOGS_PATH": str(config.logdir / "failed"),
         "EASYBUILD_ROBOT_PATHS": robot,
         "MODULEPATH": ":".join(map(str, modulepath)),
     }

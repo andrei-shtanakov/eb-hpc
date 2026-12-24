@@ -22,6 +22,8 @@ def test_build_env_values(repo: Path) -> None:
         "EASYBUILD_REPOSITORYPATH": "/scratch/dev/ebfiles_repo",
         "EASYBUILD_SOURCEPATH": "/scratch/dev/sources",
         "EASYBUILD_BUILDPATH": "/scratch/dev/build",
+        "EASYBUILD_TMP_LOGDIR": "/scratch/dev/logs",
+        "EASYBUILD_FAILED_INSTALL_LOGS_PATH": "/scratch/dev/logs/failed",
         "EASYBUILD_ROBOT_PATHS": f"{repo}/easyconfigs:",
         "MODULEPATH": "/apps/modules/all:/apps/x:/scratch/dev/modules/all",
     }

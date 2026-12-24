@@ -18,6 +18,7 @@ def test_defaults(repo: Path) -> None:
     assert cfg.sourcepath == (Path("/home/alice/eb-dev/sources"),)
     assert cfg.buildpath == Path("/home/alice/eb-dev/build")
     assert cfg.extra_robot_paths == (repo / "easyconfigs",)
+    assert cfg.logdir == Path("/home/alice/eb-dev/logs")
     assert cfg.standard_modulepath == ()
     assert cfg.config_files == (repo / "eb-kit.ini",)
 
@@ -119,7 +120,7 @@ def test_empty_environment_variable_counts_as_unset(repo: Path) -> None:
         load_config(repo, {**ENV, "SCRATCH": ""})
 
 
-@pytest.mark.parametrize("key", ["sourcepath", "buildpath"])
+@pytest.mark.parametrize("key", ["sourcepath", "buildpath", "logdir"])
 def test_build_dirs_must_not_be_in_standard_path(repo: Path, key: str) -> None:
     write_local(
         repo,

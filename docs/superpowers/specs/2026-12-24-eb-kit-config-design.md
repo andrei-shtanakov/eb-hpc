@@ -105,6 +105,8 @@ extra_robot_paths = easyconfigs
 | `EASYBUILD_REPOSITORYPATH` | `<dev_prefix>/ebfiles_repo` (архив easyconfig-файлов) |
 | `EASYBUILD_SOURCEPATH` | `sourcepath` — список; загрузки пишутся в первый путь, остальные только читаются |
 | `EASYBUILD_BUILDPATH` | `buildpath` |
+| `EASYBUILD_TMP_LOGDIR` | `logdir` (логи идущих сборок) |
+| `EASYBUILD_FAILED_INSTALL_LOGS_PATH` | `logdir/failed` (копии логов упавших установок) |
 | `EASYBUILD_ROBOT_PATHS` | `extra_robot_paths`, затем стандартные пути EasyBuild |
 | `MODULEPATH` | стандартный путь, затем `<dev_prefix>/modules/all` |
 
