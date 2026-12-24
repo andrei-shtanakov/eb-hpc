@@ -6,9 +6,11 @@ A kit for developing and testing EasyBuild modules on an HPC cluster.
 
 - All paths come from `eb-kit.ini` and the local `eb-kit.local.ini`. Show them
   with `scripts/eb-kit show`. Never hard-code a cluster path.
-- Run `eb` and `module` only through `scripts/eb-kit run -- <command>`. The
-  wrapper sends installs to the development prefix and keeps the standard
-  module tree read-only.
+- Run `eb` only as `scripts/eb-kit run -- eb ...`. The wrapper sends installs
+  to the development prefix and keeps the standard module tree read-only.
+- `module` is a shell function, so the wrapper cannot run it. Before
+  `module` commands load the environment once with
+  `eval "$(scripts/eb-kit env)"`.
 - Do not write below the standard module path or the shared source directory.
 
 ## Knowledge base
