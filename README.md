@@ -20,6 +20,12 @@ GitHub Copilot CLI. План проекта: `easybuild-copilot-cli-plan.md`.
 ; Пусто = взять MODULEPATH из окружения.
 standard_modulepath = /apps/easybuild/modules/all
 dev_prefix = /scratch/${env:USER}/eb-dev
+
+[easybuild]
+; Свои загрузки пишутся в первый путь, общий каталог только читается.
+sourcepath = /scratch/${env:USER}/eb-sources:/apps/easybuild/sources
+; Свой репозиторий с easyconfig-файлами, клонированный рядом.
+extra_robot_paths = ../site-easyconfigs:easyconfigs
 ```
 
 Существующие модули остаются по стандартному пути. Новые модули ставятся в

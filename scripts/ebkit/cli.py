@@ -108,7 +108,7 @@ def _describe(config: KitConfig) -> dict[str, object]:
         "inbox_dir": str(config.inbox_dir),
         "standard_modulepath": [str(path) for path in config.standard_modulepath],
         "dev_prefix": str(config.dev_prefix),
-        "sourcepath": str(config.sourcepath),
+        "sourcepath": [str(path) for path in config.sourcepath],
         "buildpath": str(config.buildpath),
         "extra_robot_paths": [str(path) for path in config.extra_robot_paths],
         "env": build_env(config),

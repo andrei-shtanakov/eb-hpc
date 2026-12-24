@@ -52,7 +52,7 @@ class KitConfig:
     inbox_dir: Path
     standard_modulepath: tuple[Path, ...]
     dev_prefix: Path
-    sourcepath: Path
+    sourcepath: tuple[Path, ...]
     buildpath: Path
     extra_robot_paths: tuple[Path, ...]
 
@@ -85,7 +85,10 @@ def load_config(repo_root: Path, environ: Mapping[str, str]) -> KitConfig:
             raise ConfigError(f"key '{key}' in [{section}]: {exc}") from exc
 
     def path_of(section: str, key: str) -> Path:
-        return paths_of(section, key)[0]
+        paths = paths_of(section, key)
+        if len(paths) != 1:
+            raise ConfigError(f"key '{key}' in [{section}] takes exactly one path")
+        return paths[0]
 
     dev_prefix = path_of("modules", "dev_prefix")
     standard = paths_of("modules", "standard_modulepath") or tuple(
@@ -93,11 +96,14 @@ def load_config(repo_root: Path, environ: Mapping[str, str]) -> KitConfig:
         for path in _to_paths(environ.get("MODULEPATH", ""), repo_root)
         if dev_prefix not in path.parents
     )
-    sourcepath = path_of("easybuild", "sourcepath")
+    sourcepath = paths_of("easybuild", "sourcepath")
+    if not sourcepath:
+        raise ConfigError("key 'sourcepath' in [easybuild] must not be empty")
     buildpath = path_of("easybuild", "buildpath")
     written = {
         "dev_prefix": (dev_prefix, *(dev_prefix / sub for sub in DEV_SUBDIRS)),
-        "sourcepath": (sourcepath,),
+        # EasyBuild downloads only into the first entry; the rest are read.
+        "sourcepath": sourcepath[:1],
         "buildpath": (buildpath,),
     }
     for key, paths in written.items():
@@ -131,7 +137,7 @@ def build_env(config: KitConfig) -> dict[str, str]:
         "EASYBUILD_INSTALLPATH_SOFTWARE": str(config.dev_prefix / "software"),
         "EASYBUILD_INSTALLPATH_MODULES": str(config.dev_prefix / "modules"),
         "EASYBUILD_REPOSITORYPATH": str(config.dev_prefix / "ebfiles_repo"),
-        "EASYBUILD_SOURCEPATH": str(config.sourcepath),
+        "EASYBUILD_SOURCEPATH": ":".join(map(str, config.sourcepath)),
         "EASYBUILD_BUILDPATH": str(config.buildpath),
         "EASYBUILD_ROBOT_PATHS": robot,
         "MODULEPATH": ":".join(map(str, modulepath)),
