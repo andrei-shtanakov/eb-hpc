@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from ebkit.cli import main
 from ebkit.config import ENV_KEYS, REPO_ROOT
-from helpers import ENV, write_local
+from helpers import ENV, hide_shared_ancestors, write_local
 
 RUN_ENV = {**ENV, "PATH": os.environ["PATH"]}
 
@@ -142,7 +142,10 @@ def test_env_refuses_unsafe_build_dir(
     assert "buildpath" in captured.err
 
 
-def test_run_exports_the_physical_build_path(repo: Path, tmp_path: Path) -> None:
+def test_run_exports_the_physical_build_path(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hide_shared_ancestors(monkeypatch, tmp_path)
     real = tmp_path / "real"
     real.mkdir(mode=0o700)
     (tmp_path / "link").symlink_to(real)

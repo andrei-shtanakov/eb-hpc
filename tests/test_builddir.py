@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from ebkit.builddir import prepare_build_dir
 from ebkit.config import ConfigError
+from helpers import hide_shared_ancestors
 
 
 @pytest.fixture
@@ -142,16 +143,6 @@ def test_checks_the_physical_path_behind_a_symlinked_ancestor(
     real.chmod(0o770)
     link = tmp_path / "fast"
     link.symlink_to(real)
-    outside = set(tmp_path.resolve().parents) | set(tmp_path.parents)
-    real_stat = os.stat
-
-    def fake_stat(path: os.PathLike[str] | str) -> os.stat_result:
-        """Pretend the temporary directory is not below a shared directory."""
-        fields = list(real_stat(path))
-        if Path(path) in outside:
-            fields[stat.ST_MODE] = int(fields[stat.ST_MODE]) & ~stat.S_IWOTH
-        return os.stat_result(fields)
-
-    monkeypatch.setattr(os, "stat", fake_stat)
+    hide_shared_ancestors(monkeypatch, tmp_path)
     with pytest.raises(ConfigError, match=str(real)):
         prepare_build_dir(link / "eb-build")
