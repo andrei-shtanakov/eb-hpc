@@ -87,6 +87,11 @@ def load_notes(root: Path, zone: str, repo_root: Path) -> list[Note]:
     notes = []
     for path in sorted(_markdown_files(root)):
         relpath = Path(os.path.relpath(path, repo_root)).as_posix()
+        if path.is_symlink():
+            # Never read through a link: it may point outside the knowledge base.
+            error = "symbolic links are not allowed among notes"
+            notes.append(Note(path, relpath, zone, path.stem, error=error))
+            continue
         try:
             text = path.read_text(encoding="utf-8")
             meta, body, body_line = parse_frontmatter(text)

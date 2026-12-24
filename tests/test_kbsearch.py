@@ -158,3 +158,12 @@ def test_output_escapes_control_characters(
     write_note(repo, "kb/x.md", "type: issue\nstatus: verified", "# T\n\nbad \x1b[2J\n")
     assert main(["bad"], ENV, repo) == 0
     assert "\x1b" not in capsys.readouterr().out
+
+
+def test_symlinked_notes_are_not_searched(
+    vault: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    outside = tmp_path / "outside.md"
+    outside.write_text("---\ntype: issue\nstatus: verified\n---\n# Outside zebra\n")
+    (vault / "kb" / "link.md").symlink_to(outside)
+    assert run(["zebra"], vault, capsys) == []

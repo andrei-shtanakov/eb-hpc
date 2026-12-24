@@ -78,10 +78,10 @@ REQUIRED_BY_TYPE: Mapping[str, Sequence[str]] = {
 REQUIRED_WHEN_VERIFIED = ("evidence", "verified_at", "verified_by", "review_after")
 NUMBER_LIKE = re.compile(r"-?\d+(?:\.\d+)?")
 ALLOW_MARKER = "kb-lint: allow"
-PLACEHOLDER = re.compile(r"^[<${*]|^x{3,}|^\.{3}", re.IGNORECASE)
+PLACEHOLDER = re.compile(r"<[^>]*>|\$\{?\w+\}?|\*+|x{3,}|\.{3,}", re.IGNORECASE)
 SECRET_ASSIGNMENT = re.compile(
-    r"(?i)\b(?:pass(?:word|wd)?|secret|token|api[_-]?key)\b\s*[:=]\s*"
-    r"[\"']?(?P<value>[^\s\"']{8,})"
+    r"(?i)(?<![A-Za-z0-9])(?:[\w-]*[_-])?(?:pass(?:word|wd)?|secret|token|api[_-]?key)"
+    r"(?:[_-][\w-]*)?[\"']?\s*[:=]\s*[\"']?(?P<value>[^\s\"']{8,})"
 )
 SECRET_PATTERNS = (
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
@@ -144,7 +144,8 @@ def lint(notes: Sequence[Note], inbox_dir: Path, today: date) -> list[Finding]:
     findings: list[Finding] = []
     for note in notes:
         if note.error:
-            findings.append(Finding(note.relpath, 1, ERROR, "frontmatter", note.error))
+            code = "symlink" if note.path.is_symlink() else "frontmatter"
+            findings.append(Finding(note.relpath, 1, ERROR, code, note.error))
             continue
         findings += _check_schema(note)
         findings += _check_zone(note)
@@ -261,9 +262,9 @@ def _check_secrets(note: Note) -> Iterator[Finding]:
     for number, line in enumerate(lines, 1):
         if ALLOW_MARKER in line:
             continue
-        assignment = SECRET_ASSIGNMENT.search(line)
-        is_secret = any(pattern.search(line) for pattern in SECRET_PATTERNS) or (
-            assignment is not None and not PLACEHOLDER.match(assignment.group("value"))
+        is_secret = any(pattern.search(line) for pattern in SECRET_PATTERNS) or any(
+            not PLACEHOLDER.fullmatch(match.group("value"))
+            for match in SECRET_ASSIGNMENT.finditer(line)
         )
         if is_secret:
             message = "looks like a secret; remove it"

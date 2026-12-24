@@ -162,6 +162,11 @@ def test_duplicate_aliases_and_titles(
         ("-----BEGIN OPENSSH PRIVATE KEY-----", "secret"),
         ("export API_KEY=abcd1234efgh5678", "secret"),
         ("password = hunter2hunter2", "secret"),
+        ("DB_PASSWORD=hunter2hunter2", "secret"),
+        ("my-token: abcdefgh12345678", "secret"),
+        ('"api_key": "abcdefgh12345678"', "secret"),
+        ("password: <placeholder> password: hunter2hunter2", "secret"),
+        ("password: <placeholder>hunter2hunter2", "secret"),
         ("AKIAIOSFODNN7EXAMPLE", "secret"),
         ("ssh to 10.12.0.7 first", "private-ip"),
         ("gateway 192.168.1.1", "private-ip"),
@@ -183,6 +188,8 @@ def test_ordinary_text_is_not_a_secret(
     body = (
         "# A\n\nSet the token in your shell. Build 172.50.1.1 of the lib.\n"
         "password: <your-password>\n"
+        "token = ${EB_TOKEN} and API_KEY=$API_KEY_VALUE\n"
+        "tokenizer: sentencepiece and compass: northwest\n"
         "Version 10.2.1.3 <!-- kb-lint: allow -->\n"
     )
     write_note(clean, "kb/issues/a.md", VERIFIED, body)
@@ -239,3 +246,17 @@ def test_templates_are_valid_drafts(
         "'version' is required",
         "'toolchain' is required",
     }
+
+
+def test_symlinked_note_is_rejected_and_not_read(
+    clean: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    outside = tmp_path / "outside.md"
+    outside.write_text(
+        "---\ntype: issue\n---\n# Outside\n\npassword = hunter2hunter2\n"
+    )
+    (clean / "kb" / "issues" / "link.md").symlink_to(outside)
+    findings = lint(clean, capsys)
+    assert [(f["path"], f["code"]) for f in findings] == [
+        ("kb/issues/link.md", "symlink")
+    ]
