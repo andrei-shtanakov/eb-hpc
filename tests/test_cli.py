@@ -11,16 +11,24 @@ from pathlib import Path
 import pytest
 from ebkit.cli import main
 from ebkit.config import ENV_KEYS, REPO_ROOT
-from helpers import ENV, write_local
+from helpers import ENV, hide_shared_ancestors, write_local
 
 RUN_ENV = {**ENV, "PATH": os.environ["PATH"]}
+
+
+@pytest.fixture(autouse=True)
+def build_dir(repo: Path, tmp_path: Path) -> Path:
+    """Point the build directory at a place the tests may create."""
+    path = tmp_path / "build"
+    write_local(repo, f"[easybuild]\nbuildpath = {path}\n")
+    return path
 
 
 def test_show_json(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["show", "--json"], ENV, repo) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["dev_prefix"] == "/home/alice/eb-dev"
-    assert data["config_files"] == [str(repo / "eb-kit.ini")]
+    assert data["config_files"][0] == str(repo / "eb-kit.ini")
     assert data["standard_modulepath"] == []
     assert data["sourcepath"] == ["/home/alice/eb-dev/sources"]
     assert data["env"]["EASYBUILD_INSTALLPATH"] == "/home/alice/eb-dev"
@@ -47,8 +55,14 @@ def test_show_text_lists_every_env_key(
     assert "dev_prefix = /home/alice/eb-dev" in out
 
 
-def test_env_is_safe_to_eval(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    write_local(repo, "[modules]\ndev_prefix = /scratch/my dev's\n")
+def test_env_is_safe_to_eval(
+    repo: Path, build_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_local(
+        repo,
+        f"[modules]\ndev_prefix = /scratch/my dev's\n"
+        f"[easybuild]\nbuildpath = {build_dir}\n",
+    )
     assert main(["env"], ENV, repo) == 0
     exports = capsys.readouterr().out
     assert all(line.startswith("export ") for line in exports.splitlines())
@@ -101,6 +115,48 @@ def test_run_overrides_inherited_install_subpaths(repo: Path) -> None:
     env = {**RUN_ENV, "EASYBUILD_INSTALLPATH_MODULES": "/apps/modules"}
     script = 'test "$EASYBUILD_INSTALLPATH_MODULES" = /home/alice/eb-dev/modules'
     assert main(["run", "--", "sh", "-c", script], env, repo) == 0
+
+
+def test_run_creates_private_build_dir(repo: Path, build_dir: Path) -> None:
+    assert main(["run", "--", "true"], RUN_ENV, repo) == 0
+    assert build_dir.stat().st_mode & 0o777 == 0o700
+
+
+def test_run_refuses_unsafe_build_dir(
+    repo: Path, build_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    build_dir.mkdir()
+    build_dir.chmod(0o777)
+    assert main(["run", "--", "true"], RUN_ENV, repo) == 2
+    assert "buildpath" in capsys.readouterr().err
+
+
+def test_env_refuses_unsafe_build_dir(
+    repo: Path, build_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    build_dir.mkdir()
+    build_dir.chmod(0o777)
+    assert main(["env"], ENV, repo) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "buildpath" in captured.err
+
+
+def test_run_exports_the_physical_build_path(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hide_shared_ancestors(monkeypatch, tmp_path)
+    real = tmp_path / "real"
+    real.mkdir(mode=0o700)
+    (tmp_path / "link").symlink_to(real)
+    write_local(repo, f"[easybuild]\nbuildpath = {tmp_path}/link/eb-build\n")
+    script = f'test "$EASYBUILD_BUILDPATH" = "{real.resolve()}/eb-build"'
+    assert main(["run", "--", "sh", "-c", script], RUN_ENV, repo) == 0
+
+
+def test_show_does_not_create_build_dir(repo: Path, build_dir: Path) -> None:
+    assert main(["show"], ENV, repo) == 0
+    assert not build_dir.exists()
 
 
 def test_run_without_command_is_usage_error(repo: Path) -> None:

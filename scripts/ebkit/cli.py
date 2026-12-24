@@ -10,6 +10,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from ebkit.builddir import prepare_build_dir
 from ebkit.config import (
     REPO_ROOT,
     ConfigError,
@@ -38,14 +39,14 @@ def main(
         parser.error("run: a command is required after '--'")
     try:
         config = load_config(repo_root, environ)
+        if args.action == "show":
+            return handle_show(config, as_json=args.json)
+        if args.action == "env":
+            return handle_env(config)
+        return handle_run(config, command, environ)
     except ConfigError as exc:
         print(f"eb-kit: {exc}", file=sys.stderr)
         return EXIT_CONFIG_ERROR
-    if args.action == "show":
-        return handle_show(config, as_json=args.json)
-    if args.action == "env":
-        return handle_env(config)
-    return handle_run(config, command, environ)
 
 
 def handle_show(config: KitConfig, as_json: bool) -> int:
@@ -66,8 +67,12 @@ def handle_show(config: KitConfig, as_json: bool) -> int:
 
 
 def handle_env(config: KitConfig) -> int:
-    """Print ``export`` lines for ``eval "$(eb-kit env)"``."""
-    for key, value in build_env(config).items():
+    """Print ``export`` lines for ``eval "$(eb-kit env)"``.
+
+    The build directory is checked first, as in ``run``: an unsafe one yields
+    an error and no export lines.
+    """
+    for key, value in _checked_env(config).items():
         print(f"export {key}={shlex.quote(value)}")
     return 0
 
@@ -75,14 +80,23 @@ def handle_env(config: KitConfig) -> int:
 def handle_run(
     config: KitConfig, command: Sequence[str], environ: Mapping[str, str]
 ) -> int:
-    """Run ``command`` with the kit environment and return its exit code."""
-    env = {**environ, **build_env(config)}
+    """Run ``command`` with the kit environment and return its exit code.
+
+    The build directory is created private first; an unsafe one stops the run.
+    """
+    env = {**environ, **_checked_env(config)}
     try:
         code = subprocess.call(list(command), env=env)
     except FileNotFoundError:
         print(f"eb-kit: command not found: {command[0]}", file=sys.stderr)
         return EXIT_NOT_FOUND
     return SIGNAL_EXIT_BASE - code if code < 0 else code
+
+
+def _checked_env(config: KitConfig) -> dict[str, str]:
+    """Return the kit environment with the verified physical build path."""
+    physical = prepare_build_dir(config.buildpath)
+    return {**build_env(config), "EASYBUILD_BUILDPATH": str(physical)}
 
 
 def _build_parser() -> argparse.ArgumentParser:
