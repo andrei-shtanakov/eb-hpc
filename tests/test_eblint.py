@@ -578,3 +578,59 @@ def test_check_style_refuses_a_computed_component_easyblock(repo: Path) -> None:
     path = write_eb(repo / "ec", GOOD + COMPONENT % "'Bin' + 'ary'")
     main([str(path), "--check-style"], fake_eb(repo, 0), repo)
     assert not (repo / "args").exists()
+
+
+NO_PYCODESTYLE = (
+    "ERROR: ImportError: None of the specified modules (pycodestyle) is "
+    "available, yet one of them is required!"
+)
+
+
+def eb_without(repo: Path, line: str) -> dict[str, str]:
+    """Return the environment of a fake ``eb`` that fails with ``line``."""
+    environ = fake_eb(repo, 1)
+    (repo / "bin" / "eb").write_text(f"#!/bin/sh\necho '{line}'\nexit 1\n")
+    return environ
+
+
+def test_check_style_without_pycodestyle_is_not_a_style_failure(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = write_eb(repo / "ec")
+    environ = eb_without(repo, NO_PYCODESTYLE)
+    assert main([str(path), "--check-style"], environ, repo) == 2
+    out = capsys.readouterr().out
+    assert (
+        "eb --check-style: not run, EasyBuild cannot import the Python module "
+        "pycodestyle" in out
+    )
+    assert "exit code 1" not in out
+    assert "1 file, 0 errors, 0 warnings; style not checked" in out
+
+
+def test_check_style_without_pycodestyle_in_json(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = write_eb(repo / "ec")
+    environ = eb_without(repo, NO_PYCODESTYLE)
+    assert main([str(path), "--check-style", "--json"], environ, repo) == 2
+    style = json.loads(capsys.readouterr().out)["check_style"]
+    assert style["unavailable"] == "pycodestyle"
+    assert style["exit_code"] == 1
+
+
+def test_check_style_escapes_the_name_of_the_missing_module(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = write_eb(repo / "ec")
+    line = NO_PYCODESTYLE.replace("pycodestyle", "a\033[31mb")
+    assert main([str(path), "--check-style"], eb_without(repo, line), repo) == 1
+    assert "not run" not in capsys.readouterr().out
+
+
+def test_check_style_that_ran_is_not_unavailable(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = write_eb(repo / "ec")
+    assert main([str(path), "--check-style", "--json"], fake_eb(repo, 1), repo) == 1
+    assert json.loads(capsys.readouterr().out)["check_style"]["unavailable"] == ""

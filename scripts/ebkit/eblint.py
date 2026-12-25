@@ -50,6 +50,9 @@ SIMPLE_EASYBLOCK_LINE = re.compile(
     r"""^easyblock[ \t]*=[ \t]*(['"])[A-Za-z_][A-Za-z0-9_]*\1[ \t]*(#.*)?$""",
     re.MULTILINE,
 )
+MISSING_MODULE = re.compile(
+    r"ImportError: None of the specified modules \(([A-Za-z0-9_., -]+)\) is available"
+)
 COMPONENT_EASYBLOCK = re.compile(
     r"""(['"])easyblock\1[ \t]*:[ \t]*(['"])[A-Za-z_][A-Za-z0-9_]*\2"""
 )
@@ -103,6 +106,7 @@ STRAY_EASYBLOCK = (
     "'easyblock = <class name>' and a dictionary key with a plain class name; "
     "EasyBuild searches the raw text for it"
 )
+NO_STYLE_MODULE = "EasyBuild cannot import the Python module"
 PARSE_ERRORS = (SyntaxError, ValueError, RecursionError, MemoryError)
 LITERAL_ERRORS = (*PARSE_ERRORS, TypeError)
 
@@ -137,10 +141,15 @@ class Issue:
 
 @dataclass(frozen=True)
 class StyleReport:
-    """Result of ``eb --check-style``: exit code and escaped output tail."""
+    """Result of ``eb --check-style``: exit code and escaped output tail.
+
+    ``unavailable`` names the Python modules EasyBuild could not import, in
+    which case the style was not checked at all.
+    """
 
     exit_code: int
     output: list[str]
+    unavailable: str = ""
 
 
 @dataclass(frozen=True)
@@ -207,6 +216,8 @@ def main(
         print(json.dumps(data, indent=2))
     else:
         _print_text(findings, len(files), errors, warnings, style)
+    if style and style.unavailable:
+        return EXIT_ERROR
     failed = errors or (args.strict and warnings) or (style and style.exit_code)
     return EXIT_FINDINGS if failed else 0
 
@@ -379,7 +390,9 @@ def check_style(
     for copy, path in copies.items():
         output = output.replace(copy, str(path))
     lines = [clip(escape(line)) for line in output.splitlines() if line.strip()]
-    return StyleReport(done.returncode, lines[-MAX_STYLE_LINES:])
+    missing = MISSING_MODULE.search(output) if done.returncode else None
+    unavailable = missing.group(1) if missing else ""
+    return StyleReport(done.returncode, lines[-MAX_STYLE_LINES:], unavailable)
 
 
 def _child_env(env: Mapping[str, str]) -> dict[str, str]:
@@ -727,13 +740,16 @@ def _print_text(
 ) -> None:
     for f in findings:
         print(f"{f.path}:{f.line}: {f.severity} [{f.code}] {f.message}")
-    if style is not None:
+    unchecked = style is not None and bool(style.unavailable)
+    if style is not None and unchecked:
+        print(f"eb --check-style: not run, {NO_STYLE_MODULE} {style.unavailable}")
+    elif style is not None:
         print(f"eb --check-style: exit code {style.exit_code}")
         for line in style.output:
             print(f"  {line}")
     print(
         f"{_count(files, 'file')}, {_count(errors, 'error')}, "
-        f"{_count(warnings, 'warning')}"
+        f"{_count(warnings, 'warning')}{'; style not checked' if unchecked else ''}"
     )
 
 
