@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import configparser
 import os
+import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -24,6 +25,24 @@ SCHEMA: Mapping[str, tuple[str, ...]] = {
     "modules": ("standard_modulepath", "dev_prefix"),
     "easybuild": ("sourcepath", "buildpath", "logdir", "extra_robot_paths"),
 }
+# Free section: every key is the long name of an EasyBuild option.
+OPTIONS_SECTION = "easybuild-options"
+OPTION_NAME = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
+# Options that decide where EasyBuild writes; the kit derives them itself.
+OWN_OPTIONS = frozenset(
+    {
+        "prefix",
+        "installpath",
+        "installpath-software",
+        "installpath-modules",
+        "repositorypath",
+        "sourcepath",
+        "buildpath",
+        "tmp-logdir",
+        "failed-install-logs-path",
+        "robot-paths",
+    }
+)
 MAY_BE_EMPTY = frozenset({"standard_modulepath", "extra_robot_paths"})
 DEV_SUBDIRS = ("software", "modules", "modules/all", "ebfiles_repo")
 ENV_KEYS: tuple[str, ...] = (
@@ -58,6 +77,7 @@ class KitConfig:
     buildpath: Path
     logdir: Path
     extra_robot_paths: tuple[Path, ...]
+    easybuild_options: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def dev_modulepath(self) -> Path:
@@ -124,6 +144,7 @@ def load_config(repo_root: Path, environ: Mapping[str, str]) -> KitConfig:
         buildpath=buildpath,
         logdir=logdir,
         extra_robot_paths=paths_of("easybuild", "extra_robot_paths"),
+        easybuild_options=_options(parser),
     )
 
 
@@ -134,7 +155,8 @@ def build_env(config: KitConfig) -> dict[str, str]:
     of the same name. The install subpaths and the easyconfig archive are set
     explicitly, so values inherited from the site cannot redirect writes out of
     the dev prefix. An empty trailing entry in ``EASYBUILD_ROBOT_PATHS``
-    keeps the default robot search path of EasyBuild.
+    keeps the default robot search path of EasyBuild. The options of the
+    ``[easybuild-options]`` section follow as ``EASYBUILD_<NAME>`` variables.
     """
     robot = "".join(f"{path}:" for path in config.extra_robot_paths)
     modulepath = (*config.standard_modulepath, config.dev_modulepath)
@@ -150,7 +172,10 @@ def build_env(config: KitConfig) -> dict[str, str]:
         "EASYBUILD_ROBOT_PATHS": robot,
         "MODULEPATH": ":".join(map(str, modulepath)),
     }
-    return {key: values[key] for key in ENV_KEYS if values[key]}
+    env = {key: values[key] for key in ENV_KEYS if values[key]}
+    for name, value in config.easybuild_options.items():
+        env[f"EASYBUILD_{name.upper().replace('-', '_')}"] = value
+    return env
 
 
 def _config_files(repo_root: Path, environ: Mapping[str, str]) -> tuple[Path, ...]:
@@ -187,6 +212,10 @@ def _read_file(parser: configparser.ConfigParser, path: Path) -> None:
         if own.defaults():
             raise ConfigError(f"{path}: section [DEFAULT] is not allowed")
         for section in own.sections():
+            if section == OPTIONS_SECTION:
+                for key in own.options(section):
+                    _check_option_name(key, path)
+                continue
             if section not in SCHEMA:
                 raise ConfigError(f"{path}: unknown section [{section}]")
             for key in own.options(section):
@@ -195,6 +224,34 @@ def _read_file(parser: configparser.ConfigParser, path: Path) -> None:
         parser.read_string(text)
     except (configparser.Error, OSError, ValueError) as exc:
         raise ConfigError(f"{path}: {exc}") from exc
+
+
+def _check_option_name(key: str, path: Path) -> None:
+    where = f"{path}: key '{key}' in [{OPTIONS_SECTION}]"
+    if not OPTION_NAME.fullmatch(key):
+        raise ConfigError(
+            f"{where} is not an EasyBuild option name"
+            " (write it as in 'eb --help', without the leading dashes)"
+        )
+    if key in OWN_OPTIONS:
+        raise ConfigError(
+            f"{where} is set by the kit; use [modules] and [easybuild] instead"
+        )
+
+
+def _options(parser: configparser.ConfigParser) -> dict[str, str]:
+    """Return the EasyBuild options of the free section, values checked."""
+    if not parser.has_section(OPTIONS_SECTION):
+        return {}
+    options = {}
+    for key in parser.options(OPTIONS_SECTION):
+        value = _value(parser, OPTIONS_SECTION, key)
+        if "\n" in value:
+            raise ConfigError(
+                f"key '{key}' in [{OPTIONS_SECTION}] must be a single line"
+            )
+        options[key] = value
+    return options
 
 
 def _value(parser: configparser.ConfigParser, section: str, key: str) -> str:

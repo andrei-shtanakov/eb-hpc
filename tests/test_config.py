@@ -172,3 +172,43 @@ def test_robot_path_may_point_to_a_sibling_checkout(repo: Path) -> None:
     write_local(repo, "[easybuild]\nextra_robot_paths = ../site-ec:easyconfigs\n")
     cfg = load_config(repo, ENV)
     assert cfg.extra_robot_paths == (repo.parent / "site-ec", repo / "easyconfigs")
+
+
+@pytest.mark.parametrize(
+    ("key", "fragment"),
+    [
+        ("installpath", "is set by the kit"),
+        ("installpath-modules", "is set by the kit"),
+        ("sourcepath", "is set by the kit"),
+        ("buildpath", "is set by the kit"),
+        ("robot-paths", "is set by the kit"),
+        ("tmp-logdir", "is set by the kit"),
+        ("prefix", "is set by the kit"),
+        ("OPTARCH", "not an EasyBuild option name"),
+        ("opt_arch", "not an EasyBuild option name"),
+        ("-x", "not an EasyBuild option name"),
+    ],
+)
+def test_bad_easybuild_option_name(repo: Path, key: str, fragment: str) -> None:
+    write_local(repo, f"[easybuild-options]\n{key} = value\n")
+    with pytest.raises(ConfigError, match=fragment):
+        load_config(repo, ENV)
+
+
+@pytest.mark.parametrize("value", ["", "one\n  two"])
+def test_bad_easybuild_option_value(repo: Path, value: str) -> None:
+    write_local(repo, f"[easybuild-options]\noptarch = {value}\n")
+    with pytest.raises(ConfigError, match="optarch"):
+        load_config(repo, ENV)
+
+
+def test_local_file_overrides_single_keys(repo: Path, tmp_path: Path) -> None:
+    base = repo / "eb-kit.ini"
+    base.write_text(
+        base.read_text() + "\n[easybuild-options]\noptarch = GENERIC\ndebug = 1\n"
+    )
+    write_local(repo, "[easybuild-options]\noptarch = Intel:xHost\n")
+    config = load_config(repo, ENV)
+    # One key is replaced; the rest of the section and of the file stays.
+    assert config.easybuild_options == {"optarch": "Intel:xHost", "debug": "1"}
+    assert config.logdir == Path("/home/alice/eb-dev/logs")

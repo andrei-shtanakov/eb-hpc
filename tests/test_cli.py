@@ -42,6 +42,7 @@ def test_show_json(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
         "buildpath",
         "logdir",
         "extra_robot_paths",
+        "easybuild_options",
         "env",
     }
 
@@ -178,3 +179,15 @@ def test_entry_point_script(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert "dev_prefix" in json.loads(result.stdout)
+
+
+def test_show_lists_easybuild_options(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_local(repo, "[easybuild-options]\noptarch = GENERIC\n")
+    assert main(["show"], ENV, repo) == 0
+    out = capsys.readouterr().out
+    assert "EASYBUILD_OPTARCH=GENERIC" in out
+    assert main(["show", "--json"], ENV, repo) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["easybuild_options"] == {"optarch": "GENERIC"}
