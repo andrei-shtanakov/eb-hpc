@@ -319,3 +319,90 @@ def test_target_that_is_not_installed() -> None:
     out = render_text("copilot-cli-1.0.129.eb", deps, None, {})
     assert "dependencies: none" in out
     assert "target: copilot-cli/1.0.129, not installed" in out
+
+
+def ignored(*pairs: tuple[str, str]) -> str:
+    """Build dry-run output with one ignored error per (method, message)."""
+    return "".join(
+        f"[{method} method]\n\n!!!\n!!! WARNING: ignoring error {message}\n!!!\n\n"
+        for method, message in pairs
+    )
+
+
+# Messages of EasyBuild 5.4.0 seen on the cluster for recipes that build fine.
+LIMITS = [
+    ("configure_step", "'NoneType' object is not iterable"),
+    ("cleanup_step", "str expected, not NoneType"),
+    (
+        "permissions_step",
+        "100.00% of permissions/owner operations failed (more than 50.00%),"
+        " something must be wrong...",
+    ),
+    (
+        "sanity_check_step",
+        "Biopython/1.83-gfbf-2023a module is not loaded, this should never happen...",
+    ),
+    (
+        "fetch_step",
+        "Failed to read checksums.json: [Errno 2] No such file or directory:"
+        " 'checksums.json'",
+    ),
+]
+
+
+@pytest.mark.parametrize(("method", "message"), LIMITS)
+def test_limits_of_the_dry_run_make_the_plan_partial(method: str, message: str) -> None:
+    plan = parse_plan(ignored((method, message)) + read("plan-ok.txt"), exit_code=0)
+    assert plan.status == "partial"
+    assert [(item.method, item.kind) for item in plan.ignored] == [(method, "limit")]
+    out = render_text(NAME, parse_deps("", 0), plan, {})
+    assert "steps the dry run could not check (1):" in out
+    assert f"[{method}] " in out
+    assert "ignored errors" not in out
+
+
+def test_missing_dependency_explains_a_module_error() -> None:
+    text = ignored(
+        (
+            "make_module_step",
+            "Can't get value from a non-existing module Biopython/1.83-gfbf-2023a",
+        )
+    ) + read("plan-ok.txt")
+    assert parse_plan(text, exit_code=0).status == "errors-ignored"
+    plan = parse_plan(text, exit_code=0, missing=["Biopython/1.83-gfbf-2023a"])
+    assert plan.status == "partial"
+    out = render_text(NAME, parse_deps("", 0), plan, {})
+    assert "dependency Biopython/1.83-gfbf-2023a is not installed yet" in out
+
+
+def test_a_real_error_outweighs_limits() -> None:
+    text = ignored(LIMITS[0], ("configure_step", "configure: error: no MPI found"))
+    plan = parse_plan(text + read("plan-ok.txt"), exit_code=0)
+    assert plan.status == "errors-ignored"
+    out = render_text(NAME, parse_deps("", 0), plan, {})
+    assert "ignored errors (1):" in out
+    assert "steps the dry run could not check (1):" in out
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Failed to read checksums.json: [Errno 13] Permission denied: 'checksums.json'",
+        "Failed to read /src/checksums.json.tar: [Errno 2] No such file",
+        "50.00% of sanity checks failed",
+    ],
+)
+def test_similar_messages_stay_errors(message: str) -> None:
+    plan = parse_plan(ignored(("fetch_step", message)), exit_code=0)
+    assert plan.ignored[0].kind == "error"
+
+
+def test_main_passes_on_a_partial_plan(
+    repo: Path, kit: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    partial = SAMPLES / "plan-partial.txt"
+    assert main([NAME], fake_eb(kit, partial.name), repo) == 0
+    out = capsys.readouterr().out
+    assert "plan: partial" in out
+    # The missing Biopython comes from the dependency list of the same run.
+    assert "dependency Biopython/1.83-gfbf-2023a is not installed yet" in out

@@ -67,6 +67,29 @@ MISSING_RPATH_WRAPPER = re.compile(
 )
 RPATH_WRAPPER_PATH = re.compile(r"'[^']*/rpath_wrappers/[^']*'")
 SIDE_EFFECT = "side-effect"
+# What a dry run cannot check. Each was seen with EasyBuild 5.4.0 on
+# easyconfigs that build fine; the step it names stays unchecked.
+LIMIT = "limit"
+LIMITS: tuple[tuple[re.Pattern[str], str], ...] = (
+    # A Python error inside EasyBuild: a command that was not run gave no output.
+    (re.compile(r".*\bNoneType\b"), ""),
+    (
+        re.compile(r"\d+\.\d+% of permissions/owner operations failed "),
+        "nothing was installed, so there is nothing to set permissions on",
+    ),
+    (
+        re.compile(r"\S+ module is not loaded, this should never happen"),
+        "no module is generated in a dry run",
+    ),
+    (
+        re.compile(r"Failed to read checksums\.json: \[Errno 2\] "),
+        "the optional checksums.json is not looked up in a dry run;"
+        " the rest of the step was not planned",
+    ),
+)
+MISSING_MODULE = re.compile(
+    r"Can't get value from a non-existing module (?P<module>\S+)$"
+)
 TARGET_STATES = {"x": "already installed", " ": "not installed"}
 SIDE_EFFECT_NOTE = "RPATH wrapper scripts are not created in a dry run"
 NOT_DOWNLOADED = (
@@ -103,6 +126,7 @@ class IgnoredError:
     method: str | None
     message: str
     kind: str = "error"
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -150,7 +174,10 @@ def main(
         plan = None
         if deps.status != "failed":
             strict = (STRICT_FLAG,) if args.strict else ()
-            plan = parse_plan(*run("plan", "--extended-dry-run", *strict))
+            plan = parse_plan(
+                *run("plan", "--extended-dry-run", *strict),
+                missing=[dep.module for dep in deps.missing],
+            )
     except (ConfigError, OSError, _Refused) as exc:
         print(f"eb-dryrun: {exc}", file=sys.stderr)
         return EXIT_ERROR
@@ -164,7 +191,8 @@ def main(
         print(json.dumps(data, indent=2))
     else:
         print(render_text(name, deps, plan, outputs))
-    return 0 if plan is not None and plan.status == "ok" else EXIT_PROBLEM
+    passed = plan is not None and plan.status in ("ok", "partial")
+    return 0 if passed else EXIT_PROBLEM
 
 
 def parse_deps(text: str, exit_code: int, target: str | None = None) -> Deps:
@@ -190,11 +218,14 @@ def parse_deps(text: str, exit_code: int, target: str | None = None) -> Deps:
     return Deps("ok", len(found), len(found) - len(missing), missing, target=own)
 
 
-def parse_plan(text: str, exit_code: int) -> Plan:
+def parse_plan(text: str, exit_code: int, missing: Sequence[str] = ()) -> Plan:
     """Read the output of ``eb --extended-dry-run``.
 
-    A plan with errors that EasyBuild ignored is not ``ok``: the real
-    installation would stop at the first of them.
+    Ignored errors decide the status. A real one makes the plan
+    ``errors-ignored``: the installation would stop there. A known limit of
+    the dry run makes it ``partial``: the step was not checked. ``missing``
+    names the dependency modules that are not installed yet; an error about
+    one of them is such a limit.
     """
     easyblocks: list[str] = []
     downloads: dict[str, str] = {}
@@ -218,7 +249,7 @@ def parse_plan(text: str, exit_code: int) -> Plan:
             downloads[match.group("path")] = match.group("name")
         match = IGNORED_LINE.match(line)
         if match:
-            ignored.append(_ignored(method, match.group("message")))
+            ignored.append(_ignored(method, match.group("message"), missing))
         match = FAILED_LINE.match(line)
         if match and failure is None:
             failure = clip(match.group("message"), 1000)
@@ -234,8 +265,10 @@ def parse_plan(text: str, exit_code: int) -> Plan:
         error = f"eb ended with exit code {exit_code}"
     if error:
         status = "failed"
-    elif any(item.kind != SIDE_EFFECT for item in ignored):
+    elif any(item.kind == "error" for item in ignored):
         status = "errors-ignored"
+    elif any(item.kind == LIMIT for item in ignored):
+        status = "partial" if completed else "unknown"
     else:
         status = "ok" if completed else "unknown"
     messages = [error or "", *(item.message for item in ignored)]
@@ -281,18 +314,15 @@ def render_text(
             ("error", plan.error),
         ]
         lines += [f"{key}: {value}" for key, value in fields if value]
-        errors = [item for item in plan.ignored if item.kind != SIDE_EFFECT]
-        effects = [item for item in plan.ignored if item.kind == SIDE_EFFECT]
-        if errors:
-            lines.append(f"ignored errors ({len(errors)}):")
-            lines += _listed(
-                f"[{item.method or '?'}] {item.message}" for item in errors
-            )
-        if effects:
-            lines.append(f"side effects of the dry run, not errors ({len(effects)}):")
-            lines += _listed(
-                f"[{item.method or '?'}] {SIDE_EFFECT_NOTE}" for item in effects
-            )
+        for kind, title in (
+            ("error", "ignored errors"),
+            (LIMIT, "steps the dry run could not check"),
+            (SIDE_EFFECT, "side effects of the dry run, not errors"),
+        ):
+            items = [item for item in plan.ignored if item.kind == kind]
+            if items:
+                lines.append(f"{title} ({len(items)}):")
+                lines += _listed(map(_shown, items))
         if plan.to_download:
             lines.append(f"to download ({len(plan.to_download)}):")
             lines += _listed(plan.to_download)
@@ -304,13 +334,30 @@ def render_text(
     return "\n".join(clip(escape(line), 1200) for line in lines)
 
 
-def _ignored(method: str | None, message: str) -> IgnoredError:
-    """Classify an ignored error; only a proven side effect is not an error."""
+def _ignored(method: str | None, message: str, missing: Sequence[str]) -> IgnoredError:
+    """Classify an ignored error; what is not recognised stays an error."""
+    text = clip(message, 1000)
     match = MISSING_RPATH_WRAPPER.match(message)
     paths = [p.strip() for p in match.group("paths").split(",")] if match else []
-    harmless = bool(paths) and all(RPATH_WRAPPER_PATH.fullmatch(p) for p in paths)
-    kind = SIDE_EFFECT if harmless and method == "prepare_step" else "error"
-    return IgnoredError(method, clip(message, 1000), kind)
+    if paths and all(RPATH_WRAPPER_PATH.fullmatch(p) for p in paths):
+        if method == "prepare_step":
+            return IgnoredError(method, text, SIDE_EFFECT, SIDE_EFFECT_NOTE)
+    match = MISSING_MODULE.match(message)
+    if match and match.group("module") in missing:
+        note = f"dependency {match.group('module')} is not installed yet"
+        return IgnoredError(method, text, LIMIT, note)
+    for pattern, note in LIMITS:
+        if pattern.match(message):
+            return IgnoredError(method, text, LIMIT, note)
+    return IgnoredError(method, text)
+
+
+def _shown(item: IgnoredError) -> str:
+    """Render one ignored error: its explanation, or else its own text."""
+    method = item.method or "?"
+    if item.kind == SIDE_EFFECT:
+        return f"[{method}] {item.note}"
+    return f"[{method}] {item.message}" + (f" ({item.note})" if item.note else "")
 
 
 def _listed(items: Iterable[str]) -> list[str]:
