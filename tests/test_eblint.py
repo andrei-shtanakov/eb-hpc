@@ -531,3 +531,50 @@ def test_check_style_runs_eb_away_from_the_callers_directory(
     assert repo.resolve() not in (cwd, *cwd.parents)
     entries = (repo / "path").read_text().strip().split(os.pathsep)
     assert entries and all(os.path.isabs(entry) for entry in entries)
+
+
+COMPONENT = "components = [('x', '1', {'easyblock': %s})]\n"
+
+
+@pytest.mark.parametrize("key", ["'easyblock': 'Binary'", '"easyblock" : "Binary"'])
+def test_check_style_accepts_a_component_easyblock(repo: Path, key: str) -> None:
+    text = GOOD + f"components = [('x', '1', {{{key}}})]\n"
+    path = write_eb(repo / "ec", text)
+    assert main([str(path), "--check-style"], fake_eb(repo, 0), repo) == 0
+    assert (repo / "seen").read_text() == text
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        COMPONENT % "'evil.module.Block'",
+        COMPONENT % "local_name",
+        COMPONENT % "\n'evil.module.Block'",
+        "local_d = {'easyblock': 'Binary', 'x': '''\neasyblock: evil.Block\n'''}",
+        "local_d = dict([('easyblock', 'evil.module.Block')])",
+        "local_d = {\neasyblock: 'Binary'}",
+    ],
+)
+def test_check_style_refuses_other_component_easyblocks(
+    repo: Path, line: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = write_eb(repo / "ec", GOOD + line + "\n")
+    main([str(path), "--check-style"], fake_eb(repo, 0), repo)
+    assert not (repo / "args").exists()
+    assert "the word 'easyblock' occurs outside" in capsys.readouterr().out
+
+
+def test_style_skipped_for_code_keeps_its_own_reason(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = write_eb(repo / "ec", GOOD + "local_x = sources[0]\n")
+    main([str(path), "--check-style"], fake_eb(repo, 0), repo)
+    out = capsys.readouterr().out
+    assert "only files of plain assignments" in out
+    assert "the word 'easyblock'" not in out
+
+
+def test_check_style_refuses_a_computed_component_easyblock(repo: Path) -> None:
+    path = write_eb(repo / "ec", GOOD + COMPONENT % "'Bin' + 'ary'")
+    main([str(path), "--check-style"], fake_eb(repo, 0), repo)
+    assert not (repo / "args").exists()
