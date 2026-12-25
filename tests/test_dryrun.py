@@ -406,3 +406,31 @@ def test_main_passes_on_a_partial_plan(
     assert "plan: partial" in out
     # The missing Biopython comes from the dependency list of the same run.
     assert "dependency Biopython/1.83-gfbf-2023a is not installed yet" in out
+
+
+LOADED = (
+    "Module is already loaded (EBROOTCOPILOTMINCLI is set), "
+    "installation cannot continue."
+)
+
+
+def test_loaded_module_is_explained_as_a_state_of_the_shell() -> None:
+    text = ignored(("check_readiness_step", LOADED)) + read("plan-ok.txt")
+    plan = parse_plan(text, exit_code=0)
+    # A build from this shell would stop the same way, so it stays an error.
+    assert plan.status == "errors-ignored"
+    assert [(item.method, item.kind) for item in plan.ignored] == [
+        ("check_readiness_step", "error")
+    ]
+    assert "not a fault of the easyconfig" in plan.ignored[0].note
+    assert plan.hint is not None and "module unload" in plan.hint
+    out = render_text(NAME, parse_deps("", 0), plan, {})
+    assert "ignored errors (1):" in out
+    assert "(the module of this software is loaded in this shell" in out
+    assert "hint: " in out
+
+
+def test_loaded_module_hint_needs_the_exact_message() -> None:
+    text = ignored(("check_readiness_step", LOADED + " And more")) + read("plan-ok.txt")
+    plan = parse_plan(text, exit_code=0)
+    assert plan.ignored[0].note == "" and plan.hint is None

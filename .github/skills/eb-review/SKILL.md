@@ -55,7 +55,9 @@ anything and does not change the file unless the user asks for a fix.
      This is the usual result for anything beyond unpacking an archive; do
      not call it a passed build;
    - `errors-ignored` or `failed`: the real build would stop. Report the
-     step and the message.
+     step and the message. An error noted as "the module of this software
+     is loaded in this shell" comes from the session, not from the file:
+     say so, and do not count it against the easyconfig.
 
    Dependencies listed as "to build" are not installed yet: name them, since
    the build will need them first.

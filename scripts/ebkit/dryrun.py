@@ -89,6 +89,17 @@ LIMITS: tuple[tuple[re.Pattern[str], str], ...] = (
 MISSING_MODULE = re.compile(
     r"Can't get value from a non-existing module (?P<module>\S+)$"
 )
+LOADED_MODULE = re.compile(
+    r"Module is already loaded \(EBROOT\w+ is set\), installation cannot continue\.$"
+)
+LOADED_NOTE = (
+    "the module of this software is loaded in this shell; not a fault of the easyconfig"
+)
+LOADED_HINT = (
+    "EasyBuild does not install software whose module is loaded; a build from"
+    " this shell would stop the same way. Unload it first (module unload"
+    " <name>) or run the check from a shell without it"
+)
 TARGET_STATES = {"x": "already installed", " ": "not installed"}
 SIDE_EFFECT_NOTE = "RPATH wrapper scripts are not created in a dry run"
 NOT_DOWNLOADED = (
@@ -278,7 +289,7 @@ def parse_plan(text: str, exit_code: int, missing: Sequence[str] = ()) -> Plan:
         to_download=tuple(downloads.values()),
         ignored=tuple(ignored),
         error=error,
-        hint=NOT_DOWNLOADED if _reads_a_download(messages, downloads) else None,
+        hint=_hint(ignored, messages, downloads),
         full_logs=tuple(dict.fromkeys(full_logs)),
     )
 
@@ -348,7 +359,20 @@ def _ignored(method: str | None, message: str, missing: Sequence[str]) -> Ignore
     for pattern, note in LIMITS:
         if pattern.match(message):
             return IgnoredError(method, text, LIMIT, note)
+    if LOADED_MODULE.match(message):
+        return IgnoredError(method, text, note=LOADED_NOTE)
     return IgnoredError(method, text)
+
+
+def _hint(
+    ignored: Sequence[IgnoredError],
+    messages: Sequence[str],
+    downloads: Mapping[str, str],
+) -> str | None:
+    """Return the advice that fits the errors of a plan, if there is one."""
+    if any(item.note == LOADED_NOTE for item in ignored):
+        return LOADED_HINT
+    return NOT_DOWNLOADED if _reads_a_download(messages, downloads) else None
 
 
 def _shown(item: IgnoredError) -> str:
