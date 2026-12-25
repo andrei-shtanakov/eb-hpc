@@ -61,9 +61,16 @@ ERROR_IN_OUTPUT = re.compile(
 )
 
 
+NEWEST_NOTE = "newest in the log directory; it may belong to another build"
+
+
 @dataclass(frozen=True)
 class FailedCommand:
-    """A shell command that EasyBuild reported as failed."""
+    """A shell command that EasyBuild reported as failed.
+
+    ``excerpt_start`` counts lines of the command's output; ``excerpt_log_line``
+    is the line of the log where the excerpt starts, 0 when it is not known.
+    """
 
     command: str
     work_dir: str
@@ -71,6 +78,7 @@ class FailedCommand:
     output_lines: int
     excerpt: tuple[str, ...]
     excerpt_start: int
+    excerpt_log_line: int = 0
     out_file: str | None = None
     cmd_sh: str | None = None
 
@@ -99,6 +107,7 @@ class _Record:
     level: str | None
     head: str
     body: list[str]
+    line: int = 0
 
 
 def main(
@@ -116,8 +125,10 @@ def main(
     digest = dataclasses.replace(parse_log(text, args.context), source=source)
     if args.json:
         print(json.dumps(dataclasses.asdict(digest), indent=2))
-    else:
-        print(render_text(digest, args.max_lines))
+        return 0
+    if args.log is None:
+        digest = dataclasses.replace(digest, source=f"{source} ({NEWEST_NOTE})")
+    print(render_text(digest, args.max_lines))
     return 0
 
 
@@ -215,9 +226,14 @@ def render_text(digest: Digest, max_lines: int = DEFAULT_MAX_LINES) -> str:
     lines = [f"{key}: {value}" for key, value in fields if value not in (None, "")]
     if command and command.excerpt:
         last = command.excerpt_start + len(command.excerpt) - 1
-        lines.append(
-            f"output (lines {command.excerpt_start}-{last} of {command.output_lines}):"
-        )
+        where = f"lines {command.excerpt_start}-{last} of {command.output_lines}"
+        if command.excerpt_log_line:
+            log_last = command.excerpt_log_line + len(command.excerpt) - 1
+            where += (
+                " of the command output;"
+                f" lines {command.excerpt_log_line}-{log_last} of the log"
+            )
+        lines.append(f"output ({where}):")
         lines += [f"  | {line}" for line in command.excerpt]
     lines = [_clip(_escape(line)) for line in lines]
     if len(lines) > max_lines:
@@ -259,10 +275,11 @@ def _records(lines: Iterable[str]) -> list[_Record]:
     lines = list(lines)
     pattern = LOG_LINE if any(LOG_LINE.match(line) for line in lines) else TERMINAL_LINE
     records: list[_Record] = []
-    for line in lines:
+    for number, line in enumerate(lines, start=1):
         match = pattern.match(line)
         if match:
-            records.append(_Record(match.group("level"), match.group("head"), []))
+            record = _Record(match.group("level"), match.group("head"), [], number)
+            records.append(record)
         elif records:
             records[-1].body.append(line)
     return records
@@ -319,6 +336,8 @@ def _command_from_log(
         output_lines=len(output),
         excerpt=excerpt,
         excerpt_start=start,
+        # The output follows the record's own line and the "Output" line.
+        excerpt_log_line=failed.line + 1 + start if excerpt else 0,
     )
 
 

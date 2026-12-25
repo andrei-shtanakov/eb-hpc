@@ -11,14 +11,22 @@ by that path.
 
 ## Steps
 
-1. **Digest the log.** Run `eb-log-digest` for the newest log in the kit's log
-   directory, or `eb-log-digest <log>` for the file `eb` named in "Results of
-   the build can be found in the log file(s)". Add `--json` when you need
-   exact fields.
+1. **Digest the log of this build.** Run `eb-log-digest <log>` with the file
+   that `eb` named for the failed build in "Results of the build can be found
+   in the log file(s)". If only the terminal output is left, save it to a file
+   and digest that. Run `eb-log-digest` without a path only when no such path
+   is known: it takes the newest log in the kit's log directory, and that log
+   may belong to another, later build. Check that the `log`, `easyconfig` and
+   `status` lines of the digest describe the build you are diagnosing. Add
+   `--json` when you need exact fields.
 2. **Read the digest, not the log.** It gives the EasyBuild version, the
    easyconfig, the failed step, the error, the failed command with its exit
-   code and an excerpt with line numbers. Open the full log only around those
-   line numbers.
+   code and an excerpt of its output. The header of the excerpt carries two
+   ranges: lines of the command output and lines of the log. The first range
+   counts from the start of that command's output: these are not line numbers
+   of the log. To open the full log, use only the "of the log" range (in JSON:
+   `excerpt_log_line`, the log line of the first excerpt line). If the header
+   has no such range, search the log for the text of the error line.
 3. **Search the knowledge base.** Build the signature from the error text
    without paths, versions and hashes, then run
    `eb-kb-search "<signature words>" --type issue --eb-major <4|5>`.

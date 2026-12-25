@@ -45,3 +45,12 @@ def test_agents_file_names_only_existing_scripts() -> None:
     text = (REPO_ROOT / "AGENTS.md").read_text()
     for script in set(re.findall(r"`(scripts/eb-[a-z-]+)", text)):
         assert (REPO_ROOT / script).is_file(), script
+
+
+def test_diagnose_skill_tells_log_lines_from_output_lines() -> None:
+    text = (REPO_ROOT / ".github/skills/eb-diagnose/SKILL.md").read_text()
+    steps = " ".join(text.split())
+    assert "lines of the log" in steps
+    assert "not line numbers of the log" in steps
+    # The log that eb named comes before the newest log in the directory.
+    assert steps.index("Results of the build") < steps.index("newest")
