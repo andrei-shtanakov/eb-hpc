@@ -14,6 +14,19 @@ anything and does not change the file unless the user asks for a fix.
 
 ## Steps
 
+0. **Know which file is reviewed.** EasyBuild takes a file name from the
+   current directory if it is there, otherwise from the first directory of
+   its robot search path that holds it; the same name in a later directory
+   is shadowed. Never take the first file a search prints. Run
+   `eb-kit which <Name>-<version>.eb`: the first line is the file EasyBuild
+   takes, the `shadowed` lines are the copies it ignores. Review the first
+   one and name its full path in the report. In the steps below `<file>.eb`
+   is that file: pass it to every command by its full path, so the file
+   that was checked is the file EasyBuild runs. If the user gave a path to a
+   shadowed copy, say that a build by name will not use it. If the answer
+   is `ambiguous`, one directory holds several files of that name: stop and
+   ask the user which one is meant, and from then on pass that file to every
+   command by its full path.
 1. **Check the file without running it.** Run `eb-lint <file>.eb`. The
    script parses the file and never executes it. An error means the file is
    not ready: report it and stop before any `eb` run. A `[code]` warning
@@ -30,9 +43,11 @@ anything and does not change the file unless the user asks for a fix.
    - no path of this cluster, user name or host name is written in the file;
    - `description` and `homepage` describe this software.
 3. **Compare with the nearest existing recipe.** Find it with
-   `eb-kit run -- eb --search '^<Name>-'` and compare the two files. Every
-   difference besides the version and the checksums needs a reason. A
-   dependency that disappeared or a dropped patch is a finding.
+   `eb-kit run -- eb --search '^<Name>-'` and compare the two files. The
+   search lists every directory; for a file name that occurs more than
+   once, take the copy that `eb-kit which` reports. Every difference
+   besides the version and the checksums needs a reason. A dependency that
+   disappeared or a dropped patch is a finding.
 4. **Check the dependencies and the plan.** Run `eb-dryrun <file>.eb`. Read
    the status:
    - `ok`: the plan was produced without errors;
@@ -47,7 +62,11 @@ anything and does not change the file unless the user asks for a fix.
 5. **Check the sources.** Run `eb-kit run -- eb <file>.eb --fetch`. It
    downloads the sources and verifies the checksums, and builds nothing. A
    checksum mismatch is a finding, never something to fix by pasting the new
-   value: find out why the file changed and let the user decide.
+   value: find out why the file changed and let the user decide. Sources
+   have a search order too: the directories of the source path are tried in
+   order, and a file of the same name left by another version in any of
+   them is taken as is. Name the directory the file came from; a source
+   file name without the version in it is a finding.
 6. **Search the knowledge base.** Run `eb-kb-search --software <Name>` and
    `eb-kb-search "<easyblock or toolchain words>" --type issue`. Exit code 1
    means nothing matched. Mention every note that applies; results found

@@ -66,3 +66,9 @@ def test_review_skill_checks_before_it_runs_eb() -> None:
     assert "`partial`" in steps and "`errors-ignored`" in steps
     assert "Do not build" in steps
     assert "--check-style" not in steps
+    # Which file is under review is settled before anything is checked.
+    assert steps.index("`eb-kit which") < steps.index("`eb-lint <file>")
+    # Every later command gets that file by its full path, so the file that
+    # was checked is the file EasyBuild runs.
+    assert "by its full path" in steps
+    assert "`eb-lint <Name>" not in steps and "`eb-dryrun <Name>" not in steps

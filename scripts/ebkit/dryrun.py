@@ -25,6 +25,7 @@ from pathlib import Path
 
 from ebkit.cli import checked_env
 from ebkit.config import REPO_ROOT, ConfigError, load_config
+from ebkit.robot import EASYCONFIG_NAME
 from ebkit.text import clip, escape
 
 EXIT_PROBLEM = 1
@@ -35,8 +36,6 @@ OUTPUT_SUBDIR = "dryrun"
 STRICT_FLAG = "--disable-extended-dry-run-ignore-errors"
 INSTALLED = "x"
 
-# A name that EasyBuild looks up in its robot paths: no directory, no option.
-EASYCONFIG_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*\.eb")
 DEP_LINE = re.compile(
     r"^\s*\* \[(?P<mark>.)\] (?P<path>\S+) \(module: (?P<module>.+)\)$"
 )

@@ -18,8 +18,11 @@ from ebkit.config import (
     build_env,
     load_config,
 )
+from ebkit.robot import AMBIGUOUS, EASYCONFIG_NAME, INCOMPLETE, resolve, search_path
+from ebkit.text import escape
 
 EXIT_CONFIG_ERROR = 2
+EXIT_MISSING = 1
 EXIT_NOT_FOUND = 127
 SIGNAL_EXIT_BASE = 128
 
@@ -43,6 +46,8 @@ def main(
             return handle_show(config, as_json=args.json)
         if args.action == "env":
             return handle_env(config)
+        if args.action == "which":
+            return handle_which(config, args.names, environ)
         return handle_run(config, command, environ)
     except ConfigError as exc:
         print(f"eb-kit: {exc}", file=sys.stderr)
@@ -93,6 +98,31 @@ def handle_run(
     return SIGNAL_EXIT_BASE - code if code < 0 else code
 
 
+def handle_which(
+    config: KitConfig, names: Sequence[str], environ: Mapping[str, str]
+) -> int:
+    """Print which file EasyBuild takes for each name, and what it shadows."""
+    for name in names:
+        if not EASYCONFIG_NAME.fullmatch(name):
+            message = f"which: not a bare easyconfig file name: {name}"
+            print(escape(f"eb-kit: {message}"), file=sys.stderr)
+            return EXIT_CONFIG_ERROR
+    searched = search_path(config, environ)
+    missing = False
+    for name in names:
+        found = resolve(name, searched.paths)
+        state = f"ambiguous, {AMBIGUOUS}" if found.ambiguous else "not found"
+        print(escape(f"{name}: {found.winner or state}"))
+        for path in found.ambiguous:
+            print(escape(f"  candidate: {path}"))
+        for path in found.shadowed:
+            print(escape(f"  shadowed: {path}"))
+        missing = missing or found.winner is None
+    if not searched.complete:
+        print(f"eb-kit: {INCOMPLETE}", file=sys.stderr)
+    return EXIT_MISSING if missing else 0
+
+
 def checked_env(config: KitConfig) -> dict[str, str]:
     """Return the kit environment with the verified physical build path."""
     physical = prepare_build_dir(config.buildpath)
@@ -112,6 +142,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "run", help="run a command with the kit environment: run -- CMD ..."
     )
     run.add_argument("command", nargs=argparse.REMAINDER, metavar="-- CMD ...")
+    which = actions.add_parser(
+        "which", help="print which easyconfig file EasyBuild takes for a name"
+    )
+    which.add_argument("names", nargs="+", metavar="NAME.eb")
     return parser
 
 

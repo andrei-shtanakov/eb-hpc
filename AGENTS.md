@@ -12,6 +12,9 @@ A kit for developing and testing EasyBuild modules on an HPC cluster.
   `module` commands load the environment once with
   `eval "$(scripts/eb-kit env)"`.
 - Do not write below the standard module path or the shared source directory.
+- An easyconfig named without a directory is the file `scripts/eb-kit which
+  NAME.eb` prints first: EasyBuild takes the current directory, then its
+  robot search path in order. Do not pick a file from a search listing.
 
 ## Knowledge base
 
