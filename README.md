@@ -7,7 +7,7 @@ GitHub Copilot CLI. План проекта: `easybuild-copilot-cli-plan.md`.
 (`scripts/eb-log-digest`), база знаний (`scripts/eb-kb-search`,
 `scripts/eb-kb-lint`, `scripts/eb-kb-new`), статическая проверка
 easyconfig-файлов (`scripts/eb-lint`), пробные прогоны
-(`scripts/eb-dryrun`) и два скилла Copilot CLI
+(`scripts/eb-dryrun`) и три скилла Copilot CLI
 (`eb-diagnose`, `eb-kb-capture`, `eb-review`).
 
 ## Пути
