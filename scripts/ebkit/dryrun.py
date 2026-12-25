@@ -1,0 +1,378 @@
+"""Dry runs of EasyBuild for one easyconfig, reduced to a short digest.
+
+Two commands are run with the kit environment: ``eb --dry-run --robot`` for
+the status of the dependencies and ``eb --extended-dry-run`` for the plan of
+the installation. Their complete output goes to files; the digest names them.
+
+EasyBuild executes the easyconfig to parse it, and its output is untrusted
+text: it is only read here, shortened and escaped.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from ebkit.cli import checked_env
+from ebkit.config import REPO_ROOT, ConfigError, load_config
+from ebkit.text import clip, escape
+
+EXIT_PROBLEM = 1
+EXIT_ERROR = 2
+DEFAULT_TIMEOUT = 900
+MAX_LISTED = 20
+OUTPUT_SUBDIR = "dryrun"
+STRICT_FLAG = "--disable-extended-dry-run-ignore-errors"
+INSTALLED = "x"
+
+# A name that EasyBuild looks up in its robot paths: no directory, no option.
+EASYCONFIG_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*\.eb")
+DEP_LINE = re.compile(
+    r"^\s*\* \[(?P<mark>.)\] (?P<path>\S+) \(module: (?P<module>.+)\)$"
+)
+ERROR_LINE = re.compile(r"^ERROR: (?P<message>.+)$")
+FAILED_LINE = re.compile(
+    r"^== FAILED: Installation ended unsuccessfully: (?P<message>.+?)"
+    r"(?: \(took [^()]*\))?$"
+)
+COMPLETED_LINE = re.compile(r"^== COMPLETED: Installation ended successfully")
+EASYBLOCK_LINE = re.compile(r"^\*\*\* DRY RUN using '(?P<name>[^']+)' easyblock")
+PREFIX_LINE = re.compile(r"^\s*>> installation prefix: (?P<path>.+)$")
+DOWNLOAD_LINE = re.compile(r"^\s*\* (?P<name>\S+) will be downloaded to (?P<path>.+)$")
+METHOD_LINE = re.compile(r"^\[(?P<name>\w+) method\]$")
+IGNORED_LINE = re.compile(r"^!!! WARNING: ignoring error (?P<message>.+)$")
+FULL_LOGS = re.compile(
+    r"^== Results of the build can be found in the log file\(s\) (?P<logs>.+)$"
+)
+INSTALLATION_FAILED = re.compile(r"^Installation of \S+ failed: ")
+UNREADABLE = re.compile(r"Failed to read (?P<path>\S+): \[Errno 2\]")
+# The dry run installs below a temporary root; the real prefix follows it.
+FAKE_ROOT = re.compile(r"^.*?/__ROOT__(?=/)")
+NOT_DOWNLOADED = (
+    "the sources are not downloaded yet, and a dry run does not download them;"
+    " fetch them first: eb-kit run -- eb <easyconfig> --fetch"
+)
+
+
+@dataclass(frozen=True)
+class Dependency:
+    """One line of the dependency status list."""
+
+    mark: str
+    module: str
+    easyconfig: str
+
+
+@dataclass(frozen=True)
+class Deps:
+    """What ``eb --dry-run --robot`` said."""
+
+    status: str
+    total: int = 0
+    installed: int = 0
+    missing: tuple[Dependency, ...] = ()
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class IgnoredError:
+    """An error that the extended dry run turned into a warning."""
+
+    method: str | None
+    message: str
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What ``eb --extended-dry-run`` said."""
+
+    status: str
+    easyblocks: tuple[str, ...] = ()
+    install_prefix: str | None = None
+    to_download: tuple[str, ...] = ()
+    ignored: tuple[IgnoredError, ...] = ()
+    error: str | None = None
+    hint: str | None = None
+    full_logs: tuple[str, ...] = ()
+
+
+class _Refused(Exception):
+    """The run cannot start; the message says why."""
+
+
+def main(
+    argv: Sequence[str],
+    environ: Mapping[str, str],
+    repo_root: Path = REPO_ROOT,
+) -> int:
+    """Run eb-dryrun with ``argv`` and return its exit code."""
+    args = _build_parser().parse_args(argv)
+    try:
+        target = _target(args.easyconfig)
+        config = load_config(repo_root, environ)
+        env = {**environ, **checked_env(config)}
+        outdir = _private_dir(config.logdir / OUTPUT_SUBDIR)
+        name = Path(target).name
+        outputs: dict[str, str] = {}
+
+        def run(kind: str, *options: str) -> tuple[str, int]:
+            text, code = _run_eb([target, *options], env, args.timeout)
+            saved = outdir / f"{name}.{kind}.txt"
+            _save(saved, text)
+            outputs[kind] = str(saved)
+            return text, code
+
+        deps = parse_deps(*run("deps", "--dry-run", "--robot"))
+        plan = None
+        if deps.status != "failed":
+            strict = (STRICT_FLAG,) if args.strict else ()
+            plan = parse_plan(*run("plan", "--extended-dry-run", *strict))
+    except (ConfigError, OSError, _Refused) as exc:
+        print(f"eb-dryrun: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    if args.json:
+        data = {
+            "easyconfig": name,
+            "deps": dataclasses.asdict(deps),
+            "plan": dataclasses.asdict(plan) if plan else None,
+            "outputs": outputs,
+        }
+        print(json.dumps(data, indent=2))
+    else:
+        print(render_text(name, deps, plan, outputs))
+    return 0 if plan is not None and plan.status == "ok" else EXIT_PROBLEM
+
+
+def parse_deps(text: str, exit_code: int) -> Deps:
+    """Read the status list printed by ``eb --dry-run --robot``."""
+    found = [
+        Dependency(m.group("mark"), m.group("module"), Path(m.group("path")).name)
+        for m in map(DEP_LINE.match, text.split("\n"))
+        if m
+    ]
+    error = _last_error(text)
+    if error or exit_code:
+        return Deps("failed", error=error or f"eb ended with exit code {exit_code}")
+    if not found:
+        return Deps("unknown")
+    missing = tuple(dep for dep in found if dep.mark != INSTALLED)
+    return Deps("ok", len(found), len(found) - len(missing), missing)
+
+
+def parse_plan(text: str, exit_code: int) -> Plan:
+    """Read the output of ``eb --extended-dry-run``.
+
+    A plan with errors that EasyBuild ignored is not ``ok``: the real
+    installation would stop at the first of them.
+    """
+    easyblocks: list[str] = []
+    downloads: dict[str, str] = {}
+    ignored: list[IgnoredError] = []
+    full_logs: list[str] = []
+    prefix = failure = method = None
+    completed = False
+    for line in text.split("\n"):
+        line = line.rstrip("\r")
+        match = METHOD_LINE.match(line)
+        if match:
+            method = match.group("name")
+        match = EASYBLOCK_LINE.match(line)
+        if match:
+            easyblocks.append(match.group("name"))
+        match = PREFIX_LINE.match(line)
+        if match and prefix is None:
+            prefix = FAKE_ROOT.sub("", match.group("path"))
+        match = DOWNLOAD_LINE.match(line)
+        if match:
+            downloads[match.group("path")] = match.group("name")
+        match = IGNORED_LINE.match(line)
+        if match:
+            ignored.append(IgnoredError(method, clip(match.group("message"), 1000)))
+        match = FAILED_LINE.match(line)
+        if match and failure is None:
+            failure = clip(match.group("message"), 1000)
+        match = FULL_LOGS.match(line)
+        if match:
+            full_logs.extend(re.split(r"[,\s]+", match.group("logs").strip()))
+        completed = completed or bool(COMPLETED_LINE.match(line))
+
+    error = failure or _last_error(text)
+    if error:
+        error = INSTALLATION_FAILED.sub("", error)
+    elif exit_code:
+        error = f"eb ended with exit code {exit_code}"
+    if error:
+        status = "failed"
+    elif ignored:
+        status = "errors-ignored"
+    else:
+        status = "ok" if completed else "unknown"
+    messages = [error or "", *(item.message for item in ignored)]
+    return Plan(
+        status=status,
+        easyblocks=tuple(dict.fromkeys(easyblocks)),
+        install_prefix=prefix,
+        to_download=tuple(downloads.values()),
+        ignored=tuple(ignored),
+        error=error,
+        hint=NOT_DOWNLOADED if _reads_a_download(messages, downloads) else None,
+        full_logs=tuple(dict.fromkeys(full_logs)),
+    )
+
+
+def render_text(
+    easyconfig: str, deps: Deps, plan: Plan | None, outputs: Mapping[str, str]
+) -> str:
+    """Render the digest as short plain text."""
+    lines = [f"easyconfig: {easyconfig}"]
+    if deps.status == "ok":
+        lines.append(
+            f"dependencies: {deps.total} in total, {deps.installed} installed,"
+            f" {len(deps.missing)} to build"
+        )
+        lines += _listed(
+            f"[{dep.mark}] {dep.module} ({dep.easyconfig})" for dep in deps.missing
+        )
+    else:
+        lines.append(f"dependencies: {deps.status}")
+        if deps.error:
+            lines.append(f"error: {deps.error}")
+    if plan:
+        lines.append(f"plan: {plan.status}")
+        fields = [
+            ("easyblock", ", ".join(plan.easyblocks)),
+            ("install prefix", plan.install_prefix),
+            ("error", plan.error),
+        ]
+        lines += [f"{key}: {value}" for key, value in fields if value]
+        if plan.ignored:
+            lines.append(f"ignored errors ({len(plan.ignored)}):")
+            lines += _listed(
+                f"[{item.method or '?'}] {item.message}" for item in plan.ignored
+            )
+        if plan.to_download:
+            lines.append(f"to download ({len(plan.to_download)}):")
+            lines += _listed(plan.to_download)
+        if plan.hint:
+            lines.append(f"hint: {plan.hint}")
+        if plan.full_logs:
+            lines.append(f"eb log: {' '.join(plan.full_logs)}")
+    lines += [f"full output ({kind}): {path}" for kind, path in outputs.items()]
+    return "\n".join(clip(escape(line), 1200) for line in lines)
+
+
+def _listed(items: Iterable[str]) -> list[str]:
+    """Indent ``items`` and replace those past the limit by their count."""
+    everything = list(items)
+    lines = [f"  {item}" for item in everything[:MAX_LISTED]]
+    if len(everything) > MAX_LISTED:
+        lines.append(f"  ... {len(everything) - MAX_LISTED} more")
+    return lines
+
+
+def _last_error(text: str) -> str | None:
+    """Return the message of the last ``ERROR:`` line, if any."""
+    matches = [m for m in map(ERROR_LINE.match, text.split("\n")) if m]
+    return clip(matches[-1].group("message").rstrip("\r"), 1000) if matches else None
+
+
+def _reads_a_download(messages: Sequence[str], downloads: Mapping[str, str]) -> bool:
+    """Tell whether an error is about a file that was only planned to be fetched."""
+    for message in messages:
+        match = UNREADABLE.search(message)
+        if match and match.group("path") in downloads:
+            return True
+    return False
+
+
+def _target(easyconfig: str) -> str:
+    """Return what to hand to ``eb``: a full path or a bare easyconfig name."""
+    path = Path(easyconfig)
+    if path.suffix == ".eb" and path.is_file():
+        return str(path.resolve())
+    if EASYCONFIG_NAME.fullmatch(easyconfig):
+        return easyconfig
+    raise _Refused(
+        f"not an easyconfig file or name: {escape(easyconfig)!r}"
+        " (expected an existing *.eb file or a bare NAME.eb)"
+    )
+
+
+def _private_dir(path: Path) -> Path:
+    """Create ``path`` for the current user only; refuse anything else there.
+
+    The log directory may lie on a shared file system, so a link or a
+    directory of another user in this place must not receive the output.
+    """
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = os.lstat(path)
+    if stat.S_ISLNK(info.st_mode):
+        raise _Refused(f"{path} is a symbolic link; remove it")
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+        raise _Refused(f"{path} is not a directory of the current user")
+    os.chmod(path, 0o700)
+    return path
+
+
+def _save(path: Path, text: str) -> None:
+    """Write ``text`` to ``path`` through a new private file, replacing a link."""
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".eb-dryrun-")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write(text)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def _run_eb(
+    arguments: Sequence[str], env: Mapping[str, str], timeout: int
+) -> tuple[str, int]:
+    """Run ``eb`` and return its combined output and exit code."""
+    try:
+        done = subprocess.run(
+            ["eb", *arguments],
+            env=dict(env),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=timeout,
+            check=False,
+        )
+    except FileNotFoundError:
+        raise _Refused("the 'eb' command was not found; load EasyBuild") from None
+    except subprocess.TimeoutExpired:
+        raise _Refused(f"eb did not finish in {timeout} s (see --timeout)") from None
+    return done.stdout.decode("utf-8", errors="replace"), done.returncode
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="eb-dryrun",
+        description="Check an easyconfig with EasyBuild dry runs; print a digest.",
+    )
+    parser.add_argument("easyconfig", help="an *.eb file, or a name in the robot paths")
+    parser.add_argument("--json", action="store_true", help="print JSON")
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help=f"stop the plan at the first error ({STRICT_FLAG})",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=DEFAULT_TIMEOUT,
+        help=f"seconds allowed for each eb call (default: {DEFAULT_TIMEOUT})",
+    )
+    return parser
