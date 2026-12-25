@@ -13,9 +13,12 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
 import re
+import stat
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -118,15 +121,14 @@ def main(
         target = _target(args.easyconfig)
         config = load_config(repo_root, environ)
         env = {**environ, **checked_env(config)}
-        outdir = config.logdir / OUTPUT_SUBDIR
-        outdir.mkdir(parents=True, exist_ok=True)
+        outdir = _private_dir(config.logdir / OUTPUT_SUBDIR)
         name = Path(target).name
         outputs: dict[str, str] = {}
 
         def run(kind: str, *options: str) -> tuple[str, int]:
             text, code = _run_eb([target, *options], env, args.timeout)
             saved = outdir / f"{name}.{kind}.txt"
-            saved.write_text(text, encoding="utf-8")
+            _save(saved, text)
             outputs[kind] = str(saved)
             return text, code
 
@@ -304,6 +306,34 @@ def _target(easyconfig: str) -> str:
         f"not an easyconfig file or name: {escape(easyconfig)!r}"
         " (expected an existing *.eb file or a bare NAME.eb)"
     )
+
+
+def _private_dir(path: Path) -> Path:
+    """Create ``path`` for the current user only; refuse anything else there.
+
+    The log directory may lie on a shared file system, so a link or a
+    directory of another user in this place must not receive the output.
+    """
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = os.lstat(path)
+    if stat.S_ISLNK(info.st_mode):
+        raise _Refused(f"{path} is a symbolic link; remove it")
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+        raise _Refused(f"{path} is not a directory of the current user")
+    os.chmod(path, 0o700)
+    return path
+
+
+def _save(path: Path, text: str) -> None:
+    """Write ``text`` to ``path`` through a new private file, replacing a link."""
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".eb-dryrun-")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write(text)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
 
 
 def _run_eb(

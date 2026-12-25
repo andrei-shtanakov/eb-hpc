@@ -227,3 +227,31 @@ def test_main_without_eb(
     env = {**ENV, "PATH": str(kit)}
     assert main([NAME], env, repo) == 2
     assert "'eb' command" in capsys.readouterr().err
+
+
+def test_outputs_are_private_and_do_not_follow_links(repo: Path, kit: Path) -> None:
+    outdir = kit / "logs" / "dryrun"
+    outdir.mkdir(parents=True)
+    victim = kit / "victim.txt"
+    victim.write_text("keep")
+    (outdir / f"{NAME}.plan.txt").symlink_to(victim)
+    assert main([NAME], fake_eb(kit), repo) == 0
+    assert victim.read_text() == "keep"
+    saved = outdir / f"{NAME}.plan.txt"
+    assert not saved.is_symlink()
+    assert saved.read_text() == read("plan-ok.txt")
+    assert saved.stat().st_mode & 0o077 == 0
+    assert outdir.stat().st_mode & 0o077 == 0
+
+
+def test_output_directory_must_be_a_real_directory(
+    repo: Path, kit: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    elsewhere = kit / "elsewhere"
+    elsewhere.mkdir()
+    (kit / "logs").mkdir()
+    (kit / "logs" / "dryrun").symlink_to(elsewhere)
+    assert main([NAME], fake_eb(kit), repo) == 2
+    assert "symbolic link" in capsys.readouterr().err
+    assert not (kit / "calls").exists()
+    assert list(elsewhere.iterdir()) == []
