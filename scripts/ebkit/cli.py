@@ -56,8 +56,8 @@ def handle_show(config: KitConfig, as_json: bool) -> int:
         print(json.dumps(data, indent=2))
         return 0
     for key, value in data.items():
-        if key == "env":
-            continue
+        if isinstance(value, dict):
+            continue  # shown below as environment variables
         shown = ":".join(value) if isinstance(value, list) else value
         print(f"{key} = {shown}")
     print()
@@ -126,5 +126,6 @@ def _describe(config: KitConfig) -> dict[str, object]:
         "buildpath": str(config.buildpath),
         "logdir": str(config.logdir),
         "extra_robot_paths": [str(path) for path in config.extra_robot_paths],
+        "easybuild_options": dict(config.easybuild_options),
         "env": build_env(config),
     }
