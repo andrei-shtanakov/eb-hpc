@@ -237,3 +237,13 @@ def test_lint_refuses_two_files_in_one_robot_path(
     out = capsys.readouterr().out
     assert "several files of this name in one robot path" in out
     assert "0 files, 1 error, 0 warnings" in out
+
+
+def test_locate_follows_links_as_easybuild_does(tmp_path: Path) -> None:
+    outside = write_eb(tmp_path / "outside" / "z")
+    top = tmp_path / "top"
+    top.mkdir()
+    (top / "linked").symlink_to(outside.parent.parent, target_is_directory=True)
+    (top / "loop").symlink_to(top, target_is_directory=True)
+    direct = write_eb(top)
+    assert locate(GOOD_NAME, [top]) == [direct, top / "linked" / "z" / GOOD_NAME]

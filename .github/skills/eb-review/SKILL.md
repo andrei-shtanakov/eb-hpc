@@ -20,7 +20,9 @@ anything and does not change the file unless the user asks for a fix.
    is shadowed. Never take the first file a search prints. Run
    `eb-kit which <Name>-<version>.eb`: the first line is the file EasyBuild
    takes, the `shadowed` lines are the copies it ignores. Review the first
-   one and name its full path in the report. If the user gave a path to a
+   one and name its full path in the report. In the steps below `<file>.eb`
+   is that file: pass it to every command by its full path, so the file
+   that was checked is the file EasyBuild runs. If the user gave a path to a
    shadowed copy, say that a build by name will not use it. If the answer
    is `ambiguous`, one directory holds several files of that name: stop and
    ask the user which one is meant, and from then on pass that file to every

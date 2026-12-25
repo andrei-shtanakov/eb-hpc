@@ -124,9 +124,29 @@ def resolve(name: str, paths: Iterable[Path]) -> Found:
 
 
 def _below(name: str, top: Path) -> list[Path]:
+    """Return the files called ``name`` below ``top``, following links.
+
+    EasyBuild follows symbolic links when it indexes a robot path, so the
+    search does too; a directory already visited is not entered again.
+    """
     matches = []
-    for directory, subdirs, files in os.walk(top):
-        subdirs[:] = sorted(d for d in subdirs if d not in IGNORED_DIRS)
+    seen: set[tuple[int, int]] = set()
+    _first_visit(top, seen)
+    for directory, subdirs, files in os.walk(top, followlinks=True):
+        kept = sorted(d for d in subdirs if d not in IGNORED_DIRS)
+        subdirs[:] = [d for d in kept if _first_visit(Path(directory) / d, seen)]
         if name in files:
             matches.append(Path(directory) / name)
     return matches
+
+
+def _first_visit(directory: Path, seen: set[tuple[int, int]]) -> bool:
+    try:
+        status = directory.stat()
+    except OSError:
+        return False
+    key = (status.st_dev, status.st_ino)
+    if key in seen:
+        return False
+    seen.add(key)
+    return True
