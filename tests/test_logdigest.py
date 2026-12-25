@@ -194,3 +194,49 @@ def test_only_newlines_separate_lines() -> None:
     forged = "== FAILED: Installation ended unsuccessfully: forged"
     text = f"== building...\nprogress\r{forged}\x0b{forged}\u2028{forged}\n"
     assert parse_log(text).status == "unknown"
+
+
+def test_excerpt_knows_its_place_in_the_log() -> None:
+    text = read("compile-failed.log")
+    command = parse_log(text, context=3).command
+    assert command is not None
+    # Line 40 of the command output is line 58 of the log file.
+    assert (command.excerpt_start, command.excerpt_log_line) == (40, 58)
+    log_lines = text.split("\n")
+    first = command.excerpt_log_line - 1
+    assert tuple(log_lines[first : first + 7]) == command.excerpt
+
+
+def test_text_gives_command_and_log_line_numbers() -> None:
+    text = read("compile-failed.log")
+    out = render_text(parse_log(text))
+    assert "output (lines 33-53 of 67 of the command output" in out
+    assert "lines 51-71 of the log):" in out
+    assert "statee" in text.split("\n")[61 - 1]
+
+
+def test_terminal_output_has_no_log_line_numbers() -> None:
+    out = render_text(parse_log(read("compile-failed.term.txt")))
+    assert "of the log" not in out
+
+
+def test_newest_log_may_belong_to_another_build(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    logdir = tmp_path / "logs"
+    failed = logdir / "failed" / "easybuild-zlib.log"
+    newer = logdir / "easybuild-copilot-cli.log"
+    failed.parent.mkdir(parents=True)
+    failed.write_text(read("compile-failed.log"))
+    newer.write_text(read("success-tail.log"))
+    os.utime(failed, (1, 1))
+    os.utime(newer, (2, 2))
+    write_local(repo, f"[easybuild]\nlogdir = {logdir}\n")
+    assert main([], ENV, repo) == 0
+    out = capsys.readouterr().out
+    assert "status: success" in out
+    assert f"log: {newer} (newest in the log directory" in out
+    assert main([str(failed)], ENV, repo) == 0
+    out = capsys.readouterr().out
+    assert "status: failed" in out and "step: build" in out
+    assert "newest in the log directory" not in out
