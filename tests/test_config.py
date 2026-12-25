@@ -212,3 +212,13 @@ def test_local_file_overrides_single_keys(repo: Path, tmp_path: Path) -> None:
     # One key is replaced; the rest of the section and of the file stays.
     assert config.easybuild_options == {"optarch": "Intel:xHost", "debug": "1"}
     assert config.logdir == Path("/home/alice/eb-dev/logs")
+
+
+def test_easybuild_option_in_the_wrong_section_gets_a_pointer(repo: Path) -> None:
+    write_local(repo, "[easybuild]\nsourcepath-data = /x\n")
+    with pytest.raises(ConfigError, match=r"move it to \[easybuild-options\]"):
+        load_config(repo, ENV)
+    write_local(repo, "[modules]\ndev_prefx = /x\n")
+    with pytest.raises(ConfigError) as caught:
+        load_config(repo, ENV)
+    assert "easybuild-options" not in str(caught.value)
