@@ -50,6 +50,9 @@ SIMPLE_EASYBLOCK_LINE = re.compile(
     r"""^easyblock[ \t]*=[ \t]*(['"])[A-Za-z_][A-Za-z0-9_]*\1[ \t]*(#.*)?$""",
     re.MULTILINE,
 )
+COMPONENT_EASYBLOCK = re.compile(
+    r"""(['"])easyblock\1[ \t]*:[ \t]*(['"])[A-Za-z_][A-Za-z0-9_]*\2"""
+)
 SEARCH_PATHS = ("PATH", "PYTHONPATH")
 HEX = re.compile(r"[0-9a-fA-F]+")
 OLDER_CHECKSUM_LENGTHS = (8, 32, 40, 128)
@@ -94,6 +97,11 @@ PLAIN_METHODS = SAFE_METHODS - {"format"}
 NOT_PLAIN = (
     "not passed to eb --check-style: only files of plain assignments are, "
     "because EasyBuild executes the file"
+)
+STRAY_EASYBLOCK = (
+    "not passed to eb --check-style: the word 'easyblock' occurs outside "
+    "'easyblock = <class name>' and a dictionary key with a plain class name; "
+    "EasyBuild searches the raw text for it"
 )
 PARSE_ERRORS = (SyntaxError, ValueError, RecursionError, MemoryError)
 LITERAL_ERRORS = (*PARSE_ERRORS, TypeError)
@@ -173,11 +181,12 @@ def main(
         findings.extend(found)
         if text is None:
             continue
-        if is_plain(text):
+        reason = skip_reason(text)
+        if reason is None:
             plain[path] = text
         elif args.check_style:
             shown = _one_line(str(path))
-            findings.append(Finding(shown, 1, WARNING, "style-skipped", NOT_PLAIN))
+            findings.append(Finding(shown, 1, WARNING, "style-skipped", reason))
     style = None
     if args.check_style and plain:
         try:
@@ -235,17 +244,26 @@ def is_plain(text: str) -> bool:
     builtins and methods without keyword arguments. Only such a file is
     handed to EasyBuild, which executes an easyconfig to parse it.
 
-    EasyBuild finds ``easyblock`` by searching the raw text. So the word may
-    occur only in unindented lines that assign a plain class name, and
-    nowhere else, not even in a string or a comment.
+    EasyBuild finds ``easyblock`` by searching the raw text for a line that
+    starts with the word. So the word may occur only in unindented lines
+    that assign a plain class name and as a quoted dictionary key with a
+    plain class name, as the components of a bundle have it, and nowhere
+    else, not even in a string or a comment.
     """
-    if "easyblock" in SIMPLE_EASYBLOCK_LINE.sub("", text):
-        return False
+    return skip_reason(text) is None
+
+
+def skip_reason(text: str) -> str | None:
+    """Say why an easyconfig is not plain, or return None when it is."""
+    rest = COMPONENT_EASYBLOCK.sub("", SIMPLE_EASYBLOCK_LINE.sub("", text))
+    if "easyblock" in rest:
+        return STRAY_EASYBLOCK
     try:
         tree = ast.parse(text)
-        return all(_plain_statement(node) for node in tree.body)
+        plain = all(_plain_statement(node) for node in tree.body)
     except PARSE_ERRORS:
-        return False
+        plain = False
+    return None if plain else NOT_PLAIN
 
 
 def _plain_statement(node: ast.stmt) -> bool:
@@ -280,13 +298,20 @@ def _plain_value(node: ast.expr) -> bool:
         return all(_plain_value(item) for item in node.elts)
     if isinstance(node, ast.Dict):
         items = [*node.keys, *node.values]
-        return all(item is not None and _plain_value(item) for item in items)
+        plain = all(item is not None and _plain_value(item) for item in items)
+        return plain and all(map(_plain_item, node.keys, node.values))
     if isinstance(node, ast.BinOp):
         operands = _plain_value(node.left) and _plain_value(node.right)
         return isinstance(node.op, (ast.Add, ast.Mod)) and operands
     if isinstance(node, ast.Call):
         return _plain_call(node)
     return False
+
+
+def _plain_item(key: ast.expr | None, value: ast.expr) -> bool:
+    """Accept an ``easyblock`` key only with a literal class name."""
+    named = isinstance(key, ast.Constant) and key.value == "easyblock"
+    return not named or _simple_easyblock(value)
 
 
 def _plain_call(node: ast.Call) -> bool:
