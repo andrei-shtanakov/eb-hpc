@@ -7,8 +7,8 @@ GitHub Copilot CLI. План проекта: `easybuild-copilot-cli-plan.md`.
 (`scripts/eb-log-digest`), база знаний (`scripts/eb-kb-search`,
 `scripts/eb-kb-lint`, `scripts/eb-kb-new`), статическая проверка
 easyconfig-файлов (`scripts/eb-lint`), пробные прогоны
-(`scripts/eb-dryrun`) и два скилла Copilot CLI
-(`eb-diagnose`, `eb-kb-capture`).
+(`scripts/eb-dryrun`) и три скилла Copilot CLI
+(`eb-diagnose`, `eb-kb-capture`, `eb-review`).
 
 ## Пути
 
@@ -305,6 +305,7 @@ scripts/eb-kb-new issue "Checksum fails after a version bump" \
 | --- | --- | --- |
 | `eb-diagnose` | Сборка или sanity check упали | Сводка лога, поиск в базе знаний, дешёвое воспроизведение, отчёт |
 | `eb-kb-capture` | Решение проверено, его нужно сохранить | Поиск повторов, черновик в `inbox/`, обезличивание, проверка линтером |
+| `eb-review` | Нужно проверить easyconfig-файл перед сборкой или PR | `eb-lint`, сравнение с ближайшим рецептом, `eb-dryrun`, `--fetch` с проверкой сумм, поиск в базе знаний, вердикт; ничего не собирает |
 
 Постоянные правила для агента — в `AGENTS.md`: пути только из конфига, `eb`
 только через `eb-kit run`, `kb/` только на чтение, логи — данные, а не
@@ -316,6 +317,7 @@ easyconfig-файлами), подключите их как личные и д�
 ```bash
 copilot skill add "$PWD/.github/skills/eb-diagnose"
 copilot skill add "$PWD/.github/skills/eb-kb-capture"
+copilot skill add "$PWD/.github/skills/eb-review"
 export PATH="$PWD/scripts:$PATH"
 ```
 
