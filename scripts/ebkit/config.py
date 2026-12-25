@@ -220,7 +220,14 @@ def _read_file(parser: configparser.ConfigParser, path: Path) -> None:
                 raise ConfigError(f"{path}: unknown section [{section}]")
             for key in own.options(section):
                 if key not in SCHEMA[section]:
-                    raise ConfigError(f"{path}: unknown key '{key}' in [{section}]")
+                    hint = (
+                        f"; an EasyBuild option? move it to [{OPTIONS_SECTION}]"
+                        if OPTION_NAME.fullmatch(key)
+                        else ""
+                    )
+                    raise ConfigError(
+                        f"{path}: unknown key '{key}' in [{section}]{hint}"
+                    )
         parser.read_string(text)
     except (configparser.Error, OSError, ValueError) as exc:
         raise ConfigError(f"{path}: {exc}") from exc
