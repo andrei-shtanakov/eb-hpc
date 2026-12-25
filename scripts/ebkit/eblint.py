@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import ast
 import json
-import os
 import re
 import subprocess
 import sys
@@ -21,7 +20,14 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from ebkit.config import REPO_ROOT, ConfigError, build_env, load_config
-from ebkit.robot import EASYCONFIG_NAME, INCOMPLETE, resolve, search_path
+from ebkit.robot import (
+    AMBIGUOUS,
+    EASYCONFIG_NAME,
+    INCOMPLETE,
+    child_env,
+    resolve,
+    search_path,
+)
 from ebkit.text import clip, escape
 
 EXIT_FINDINGS = 1
@@ -57,7 +63,6 @@ MISSING_MODULE = re.compile(
 COMPONENT_EASYBLOCK = re.compile(
     r"""(['"])easyblock\1[ \t]*:[ \t]*(['"])[A-Za-z_][A-Za-z0-9_]*\2"""
 )
-SEARCH_PATHS = ("PATH", "PYTHONPATH")
 HEX = re.compile(r"[0-9a-fA-F]+")
 OLDER_CHECKSUM_LENGTHS = (8, 32, 40, 128)
 CODE_NODES = (
@@ -381,7 +386,7 @@ def check_style(
     the exit code and the escaped tail of the output, with the names of the
     original files. Raises OSError when ``eb`` cannot be started.
     """
-    env = _child_env({**environ, **build_env(load_config(repo_root, environ))})
+    env = child_env({**environ, **build_env(load_config(repo_root, environ))})
     with tempfile.TemporaryDirectory(prefix="eb-lint-") as directory:
         copies = _write_copies(texts, Path(directory))
         try:
@@ -405,16 +410,6 @@ def check_style(
     missing = MISSING_MODULE.search(output) if done.returncode else None
     unavailable = missing.group(1) if missing else ""
     return StyleReport(done.returncode, lines[-MAX_STYLE_LINES:], unavailable)
-
-
-def _child_env(env: Mapping[str, str]) -> dict[str, str]:
-    """Return ``env`` without empty or relative entries in the search paths."""
-    cleaned = dict(env)
-    for name in SEARCH_PATHS:
-        if name in cleaned:
-            entries = cleaned[name].split(os.pathsep)
-            cleaned[name] = os.pathsep.join(e for e in entries if os.path.isabs(e))
-    return cleaned
 
 
 def _write_copies(texts: Mapping[Path, str], directory: Path) -> dict[str, Path]:
@@ -746,8 +741,11 @@ def _resolve_names(
     missing: list[tuple[str, str]] = []
     for name in names:
         found = resolve(name, searched.paths)
-        if found:
-            resolved[name] = str(found[0])
+        if found.winner:
+            resolved[name] = str(found.winner)
+            continue
+        if found.ambiguous:
+            missing.append((name, f"{AMBIGUOUS}; see eb-kit which {name}"))
             continue
         message = "not found in the robot search path"
         if not searched.complete:

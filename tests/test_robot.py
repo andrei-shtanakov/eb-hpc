@@ -167,3 +167,73 @@ def test_lint_reports_a_bare_name_that_is_nowhere(
     out = capsys.readouterr().out
     assert "not found in the robot search path" in out
     assert "0 files, 1 error, 0 warnings" in out
+
+
+def test_search_path_runs_eb_away_from_the_callers_directory(
+    repo: Path,
+    trees: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    site, standard = trees
+    work = tmp_path / "work"
+    work.mkdir()
+    planted = work / "eb"
+    planted.write_text(f"#!/bin/sh\ntouch {tmp_path}/planted\n")
+    planted.chmod(0o755)
+    monkeypatch.chdir(work)
+    environ = eb_showing(tmp_path, f"{site}, {standard}")
+    script = tmp_path / "bin" / "eb"
+    script.write_text(
+        script.read_text().replace(
+            "exit 0", f'pwd > {tmp_path}/cwd\necho "$PATH" > {tmp_path}/path'
+        )
+    )
+    environ["PATH"] = f".{os.pathsep}{os.pathsep}{environ['PATH']}"
+    environ["PYTHONPATH"] = f"{os.pathsep}lib"
+    found = search_path(load_config(repo, environ), environ)
+    assert found.complete
+    assert not (tmp_path / "planted").exists()
+    assert Path((tmp_path / "cwd").read_text().strip()).resolve() != work.resolve()
+    entries = (tmp_path / "path").read_text().strip().split(os.pathsep)
+    assert all(os.path.isabs(entry) for entry in entries)
+
+
+def test_which_refuses_two_files_in_one_robot_path(
+    repo: Path,
+    trees: tuple[Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    site, standard = trees
+    first = write_eb(site / "a")
+    second = write_eb(site / "b")
+    low = write_eb(standard / "z")
+    monkeypatch.chdir(tmp_path)
+    environ = eb_showing(tmp_path, f"{site}, {standard}")
+    assert kit_main(["which", GOOD_NAME], environ, repo) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"{GOOD_NAME}: ambiguous, several files of this name in one robot path",
+        f"  candidate: {first}",
+        f"  candidate: {second}",
+        f"  shadowed: {low}",
+    ]
+
+
+def test_lint_refuses_two_files_in_one_robot_path(
+    repo: Path,
+    trees: tuple[Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    site, standard = trees
+    write_eb(site / "a")
+    write_eb(site / "b")
+    monkeypatch.chdir(tmp_path)
+    environ = eb_showing(tmp_path, f"{site}, {standard}")
+    assert lint_main([GOOD_NAME], environ, repo) == 1
+    out = capsys.readouterr().out
+    assert "several files of this name in one robot path" in out
+    assert "0 files, 1 error, 0 warnings" in out

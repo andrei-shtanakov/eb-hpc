@@ -21,7 +21,10 @@ anything and does not change the file unless the user asks for a fix.
    `eb-kit which <Name>-<version>.eb`: the first line is the file EasyBuild
    takes, the `shadowed` lines are the copies it ignores. Review the first
    one and name its full path in the report. If the user gave a path to a
-   shadowed copy, say that a build by name will not use it.
+   shadowed copy, say that a build by name will not use it. If the answer
+   is `ambiguous`, one directory holds several files of that name: stop and
+   ask the user which one is meant, and from then on pass that file to every
+   command by its full path.
 1. **Check the file without running it.** Run `eb-lint <file>.eb`. The
    script parses the file and never executes it. An error means the file is
    not ready: report it and stop before any `eb` run. A `[code]` warning
