@@ -15,7 +15,7 @@ SKILL_NAMES = {path.parent.name for path in SKILLS}
 
 
 def test_skills_exist() -> None:
-    assert SKILL_NAMES == {"eb-diagnose", "eb-kb-capture"}
+    assert SKILL_NAMES == {"eb-diagnose", "eb-kb-capture", "eb-review"}
 
 
 @pytest.mark.parametrize("path", SKILLS, ids=lambda path: path.parent.name)
@@ -54,3 +54,15 @@ def test_diagnose_skill_tells_log_lines_from_output_lines() -> None:
     assert "not line numbers of the log" in steps
     # The log that eb named comes before the newest log in the directory.
     assert steps.index("Results of the build") < steps.index("newest")
+
+
+def test_review_skill_checks_before_it_runs_eb() -> None:
+    text = (REPO_ROOT / ".github/skills/eb-review/SKILL.md").read_text()
+    steps = " ".join(text.split())
+    # The file is checked without running it before EasyBuild executes it.
+    assert steps.index("`eb-lint") < steps.index("`eb-dryrun")
+    assert steps.index("`eb-dryrun") < steps.index("--fetch")
+    assert "[code]" in steps
+    assert "`partial`" in steps and "`errors-ignored`" in steps
+    assert "Do not build" in steps
+    assert "--check-style" not in steps
