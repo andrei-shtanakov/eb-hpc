@@ -66,3 +66,5 @@ def test_review_skill_checks_before_it_runs_eb() -> None:
     assert "`partial`" in steps and "`errors-ignored`" in steps
     assert "Do not build" in steps
     assert "--check-style" not in steps
+    # Which file is under review is settled before anything is checked.
+    assert steps.index("`eb-kit which") < steps.index("`eb-lint <file>")

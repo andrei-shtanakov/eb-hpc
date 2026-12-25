@@ -1,0 +1,169 @@
+"""Tests for finding an easyconfig the way EasyBuild does."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+from ebkit.cli import main as kit_main
+from ebkit.config import load_config
+from ebkit.eblint import main as lint_main
+from ebkit.robot import locate, search_path
+from helpers import ENV, write_local
+from test_eblint import GOOD, GOOD_NAME, write_eb
+
+
+def eb_showing(directory: Path, paths: str, code: int = 0) -> dict[str, str]:
+    """Create a fake ``eb`` whose --show-config lists ``paths``."""
+    bindir = directory / "bin"
+    bindir.mkdir()
+    script = bindir / "eb"
+    script.write_text(
+        "#!/bin/sh\n"
+        f'echo "$@" > {directory}/args\n'
+        "echo '# Current EasyBuild configuration'\n"
+        "echo 'buildpath      (E) = /dev/shm'\n"
+        f"echo 'robot-paths    (E) = {paths}'\n"
+        f"exit {code}\n"
+    )
+    script.chmod(0o755)
+    return {**ENV, "PATH": f"{bindir}{os.pathsep}/usr/bin{os.pathsep}/bin"}
+
+
+@pytest.fixture
+def trees(repo: Path, tmp_path: Path) -> tuple[Path, Path]:
+    """A site tree and a standard tree; the site tree is configured first."""
+    site, standard = tmp_path / "site", tmp_path / "standard"
+    site.mkdir()
+    standard.mkdir()
+    write_local(repo, f"[easybuild]\nextra_robot_paths = {site}\n")
+    return site, standard
+
+
+def test_locate_takes_the_first_path_in_order(trees: tuple[Path, Path]) -> None:
+    site, standard = trees
+    low = write_eb(standard / "z" / "zlib")
+    high = write_eb(site / "z" / "zlib")
+    assert locate(GOOD_NAME, [site, standard]) == [high, low]
+    assert locate(GOOD_NAME, [standard, site]) == [low, high]
+
+
+def test_locate_skips_the_directories_easybuild_skips(tmp_path: Path) -> None:
+    for hidden in (".git", ".svn", "__archive__"):
+        write_eb(tmp_path / hidden / "z")
+    assert locate(GOOD_NAME, [tmp_path, tmp_path / "missing"]) == []
+
+
+def test_search_path_comes_from_easybuild(
+    repo: Path, trees: tuple[Path, Path], tmp_path: Path
+) -> None:
+    site, standard = trees
+    environ = eb_showing(tmp_path, f"{site}, {standard}")
+    found = search_path(load_config(repo, environ), environ)
+    assert found.paths == (site, standard)
+    assert found.complete
+    assert (tmp_path / "args").read_text().strip() == "--show-config"
+
+
+@pytest.mark.parametrize("code", [1, None])
+def test_search_path_without_easybuild_is_incomplete(
+    repo: Path, trees: tuple[Path, Path], tmp_path: Path, code: int | None
+) -> None:
+    site, standard = trees
+    environ = dict(ENV, PATH="/usr/bin:/bin")
+    if code is not None:
+        environ = eb_showing(tmp_path, str(standard), code)
+    found = search_path(load_config(repo, environ), environ)
+    assert found.paths == (site,)
+    assert not found.complete
+
+
+def test_which_prints_the_winner_and_what_it_shadows(
+    repo: Path,
+    trees: tuple[Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    site, standard = trees
+    low = write_eb(standard / "z" / "zlib")
+    high = write_eb(site / "z" / "zlib")
+    monkeypatch.chdir(tmp_path)
+    environ = eb_showing(tmp_path, f"{site}, {standard}")
+    assert kit_main(["which", GOOD_NAME], environ, repo) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out == [f"{GOOD_NAME}: {high}", f"  shadowed: {low}"]
+
+
+def test_which_prefers_a_file_in_the_current_directory(
+    repo: Path,
+    trees: tuple[Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    site, standard = trees
+    high = write_eb(site / "z" / "zlib")
+    here = write_eb(tmp_path / "work")
+    monkeypatch.chdir(here.parent)
+    environ = eb_showing(tmp_path, f"{site}, {standard}")
+    assert kit_main(["which", GOOD_NAME], environ, repo) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out == [f"{GOOD_NAME}: {here.resolve()}", f"  shadowed: {high}"]
+
+
+def test_which_reports_a_missing_file_and_an_incomplete_search(
+    repo: Path,
+    trees: tuple[Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    environ = dict(ENV, PATH="/usr/bin:/bin")
+    assert kit_main(["which", GOOD_NAME], environ, repo) == 1
+    captured = capsys.readouterr()
+    assert captured.out == f"{GOOD_NAME}: not found\n"
+    assert "only the robot paths of the kit configuration" in captured.err
+
+
+@pytest.mark.parametrize("name", ["../x.eb", "dir/x.eb", "--robot", "x.txt"])
+def test_which_refuses_anything_but_a_bare_name(
+    repo: Path, name: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert kit_main(["which", "--", name], ENV, repo) == 2
+    assert "bare easyconfig file name" in capsys.readouterr().err
+
+
+def test_lint_resolves_a_bare_name_by_priority(
+    repo: Path,
+    trees: tuple[Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    site, standard = trees
+    write_eb(standard / "z" / "zlib", GOOD.replace("moduleclass = 'lib'\n", ""))
+    high = write_eb(site / "z" / "zlib")
+    monkeypatch.chdir(tmp_path)
+    environ = eb_showing(tmp_path, f"{site}, {standard}")
+    assert lint_main([GOOD_NAME], environ, repo) == 0
+    out = capsys.readouterr().out
+    assert f"{GOOD_NAME}: {high}" in out
+    assert "1 file, 0 errors, 0 warnings" in out
+
+
+def test_lint_reports_a_bare_name_that_is_nowhere(
+    repo: Path,
+    trees: tuple[Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    environ = eb_showing(tmp_path, "/nonexistent")
+    assert lint_main([GOOD_NAME], environ, repo) == 1
+    out = capsys.readouterr().out
+    assert "not found in the robot search path" in out
+    assert "0 files, 1 error, 0 warnings" in out

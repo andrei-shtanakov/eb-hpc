@@ -21,6 +21,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from ebkit.config import REPO_ROOT, ConfigError, build_env, load_config
+from ebkit.robot import EASYCONFIG_NAME, INCOMPLETE, resolve, search_path
 from ebkit.text import clip, escape
 
 EXIT_FINDINGS = 1
@@ -183,7 +184,15 @@ def main(
     """Run eb-lint with ``argv`` and return its exit code."""
     args = _build_parser().parse_args(argv)
     findings: list[Finding] = []
-    files = list(_expand(args.paths, findings))
+    try:
+        resolved, missing = _resolve_names(args.paths, environ, repo_root)
+    except ConfigError as exc:
+        print(escape(f"eb-lint: {exc}"), file=sys.stderr)
+        return EXIT_ERROR
+    findings.extend(Finding(name, 1, ERROR, "read", why) for name, why in missing)
+    absent = {name for name, _ in missing}
+    paths = [resolved.get(raw, raw) for raw in args.paths if raw not in absent]
+    files = list(_expand(paths, findings))
     plain: dict[Path, str] = {}
     for path in files:
         found, text = _lint(path)
@@ -212,9 +221,12 @@ def main(
             "warnings": warnings,
             "findings": [asdict(f) for f in findings],
             "check_style": asdict(style) if style else None,
+            "resolved": resolved,
         }
         print(json.dumps(data, indent=2))
     else:
+        for name, path in resolved.items():
+            print(escape(f"{name}: {path}"))
         _print_text(findings, len(files), errors, warnings, style)
     if style and style.unavailable:
         return EXIT_ERROR
@@ -715,6 +727,33 @@ def _strings(value: object) -> Iterator[str]:
     elif isinstance(value, (list, tuple)):
         for item in value:
             yield from _strings(item)
+
+
+def _resolve_names(
+    paths: Sequence[str],
+    environ: Mapping[str, str],
+    repo_root: Path,
+) -> tuple[dict[str, str], list[tuple[str, str]]]:
+    """Map each bare name that is not a file here to the file EasyBuild takes.
+
+    Returns the map and, for the names found nowhere, the name and the reason.
+    """
+    names = [p for p in paths if EASYCONFIG_NAME.fullmatch(p) and not Path(p).exists()]
+    if not names:
+        return {}, []
+    searched = search_path(load_config(repo_root, environ), environ)
+    resolved: dict[str, str] = {}
+    missing: list[tuple[str, str]] = []
+    for name in names:
+        found = resolve(name, searched.paths)
+        if found:
+            resolved[name] = str(found[0])
+            continue
+        message = "not found in the robot search path"
+        if not searched.complete:
+            message += f"; {INCOMPLETE}"
+        missing.append((name, message))
+    return resolved, missing
 
 
 def _expand(paths: Iterable[str], findings: list[Finding]) -> Iterator[Path]:
