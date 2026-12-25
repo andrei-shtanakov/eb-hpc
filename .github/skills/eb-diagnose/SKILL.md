@@ -36,10 +36,10 @@ by that path.
 4. **Check that a match really applies.** Open the note and compare its
    `eb_major`, `toolchain` and symptom with this failure before proposing its
    fix. With no match, find the cause from the excerpt and the easyconfig.
-5. **Reproduce cheaply before any rebuild.** Use
-   `eb-kit run -- eb <file>.eb --fetch`, `eb-kit run -- eb <file>.eb -x` or
-   `eb-kit run -- eb <file>.eb -D --robot`. Run `eb` only through
-   `eb-kit run --`, so installs go to the development prefix.
+5. **Reproduce cheaply before any rebuild.** Use `eb-dryrun <file>.eb` for
+   the dependencies and the installation plan, and
+   `eb-kit run -- eb <file>.eb --fetch` for the sources. Run `eb` itself only
+   through `eb-kit run --`, so installs go to the development prefix.
 6. **Report.** State the failed step, the cause, the log line that shows it,
    the proposed change and the command that will verify it. Say which parts
    you verified and which are a hypothesis.

@@ -1,0 +1,17 @@
+== Temporary log file in case of crash /tmp/eb-1pno3dul/easybuild-cbbwgzt1.log
+
+WARNING: Found one or more non-allowed loaded (EasyBuild-generated) modules in current environment:
+* proxy/GLOBAL
+
+This is not recommended since it may affect the installation procedure(s) performed by EasyBuild.
+
+To make EasyBuild allow particular loaded modules, use the --allow-loaded-modules configuration option.
+To specify action to take when loaded modules are detected, use --detect-loaded-modules={error,ignore,purge,unload,warn}.
+
+See https://docs.easybuild.io/detecting-loaded-modules/ for more information.
+
+== found valid index for /usr/prog/EasyBuild/5.4.0/easybuild/easyconfigs, so using it...
+
+
+ERROR: One or more files not found: copilot-cli-1.0.129.eb (search paths: /usr/prog/EasyBuild/5.4.0/easybuild/easyconfigs)
+

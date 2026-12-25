@@ -1,0 +1,87 @@
+== Temporary log file in case of crash /tmp/eb-1pno3dul/easybuild-cbbwgzt1.log
+
+WARNING: Found one or more non-allowed loaded (EasyBuild-generated) modules in current environment:
+* proxy/GLOBAL
+
+This is not recommended since it may affect the installation procedure(s) performed by EasyBuild.
+
+To make EasyBuild allow particular loaded modules, use the --allow-loaded-modules configuration option.
+To specify action to take when loaded modules are detected, use --detect-loaded-modules={error,ignore,purge,unload,warn}.
+
+See https://docs.easybuild.io/detecting-loaded-modules/ for more information.
+
+== found valid index for /usr/prog/EasyBuild/5.4.0/easybuild/easyconfigs, so using it...
+
+== processing EasyBuild easyconfig /usr/prog/EasyBuild/5.4.0/easybuild/easyconfigs/a/AlphaFold/AlphaFold-2.3.2-foss-2023a-CUDA-12.1.1.eb
+
+Important note: the actual build & install procedure that will be performed may diverge
+(slightly) from what is outlined below, due to conditions in the easyblock which are
+incorrectly handled in a dry run.
+Any errors that may occur are ignored and reported as warnings, on a per-step basis.
+Please be aware of this, and only use the information below for quick debugging purposes.
+
+*** DRY RUN using 'PythonBundle' easyblock (easybuild.easyblocks.generic.pythonbundle @ /usr/prog/EasyBuild/5.4.0/lib/python3.9/site-packages/easybuild/easyblocks/generic/pythonbundle.py) ***
+
+*** DRY RUN using 'Binary' easyblock (easybuild.easyblocks.generic.binary @ /usr/prog/EasyBuild/5.4.0/lib/python3.9/site-packages/easybuild/easyblocks/generic/binary.py) ***
+
+== building and installing AlphaFold/2.3.2-foss-2023a-CUDA-12.1.1...
+  >> installation prefix: /tmp/eb-1pno3dul/__ROOT__/home/alice/.local/easybuild/software/AlphaFold/2.3.2-foss-2023a-CUDA-12.1.1
+fetching files and verifying checksums... [DRY RUN]
+
+[fetch_step method]
+Available download URLs for sources/patches:
+  * https://pypi.python.org/packages/source/A/AlphaFold/$source
+
+List of sources:
+  * stereo_chemical_props-7102c6.txt will be downloaded to /home/alice/.local/easybuild/sources/a/AlphaFold/stereo_chemical_props-7102c6.txt
+
+List of patches:
+(none)
+  >> sources:
+  >> /home/alice/.local/easybuild/sources/a/AlphaFold/stereo_chemical_props-7102c6.txt
+
+List of sources/patches for extensions:
+  * PDBFixer-1.9.tar.gz will be downloaded to /home/alice/.local/easybuild/sources/a/AlphaFold/extensions/PDBFixer-1.9.tar.gz
+    (from https://github.com/openmm/pdbfixer/archive/refs/tags/1.9.tar.gz, ...)
+
+!!!
+!!! WARNING: ignoring error Failed to read /home/alice/.local/easybuild/sources/a/AlphaFold/extensions/PDBFixer-1.9.tar.gz: [Errno 2] No such file or directory: '/home/alice/.local/easybuild/sources/a/AlphaFold/extensions/PDBFixer-1.9.tar.gz'
+!!!
+
+
+creating build dir, resetting environment... [DRY RUN]
+
+[check_readiness_step method]
+
+[make_builddir method]
+
+sanity checking... [DRY RUN]
+
+[sanity_check_step method]
+Sanity check paths - file ['files']
+  * bin/run_alphafold.py
+Sanity check paths - (non-empty) directory ['dirs']
+  * lib/python3.11/site-packages
+
+creating module... [DRY RUN]
+
+[make_module_step method]
+Generating module file /home/alice/.local/easybuild/modules/all/AlphaFold/2.3.2-foss-2023a-CUDA-12.1.1.lua, with contents:
+
+    help([==[ AlphaFold ]==])
+
+== COMPLETED: Installation ended successfully (took 2 secs)
+
+Important note: the actual build & install procedure that will be performed may diverge
+(slightly) from what is outlined above, due to conditions in the easyblock which are
+incorrectly handled in a dry run.
+Any errors that may occur are ignored and reported as warnings, on a per-step basis.
+Please be aware of this, and only use the information above for quick debugging purposes.
+
+!!!
+!!! WARNING: One or more errors were ignored, see warnings above
+!!!
+
+== Results of the build can be found in the log file(s) /tmp/eb-1pno3dul/easybuild-AlphaFold-2.3.2-20261225.013834.zldCM.log
+== Summary:
+   * [SUCCESS] AlphaFold/2.3.2-foss-2023a-CUDA-12.1.1
