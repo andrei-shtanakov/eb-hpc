@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 import pytest
+from ebkit import robot
 from ebkit.cli import main as kit_main
 from ebkit.config import load_config
 from ebkit.eblint import main as lint_main
@@ -66,17 +67,62 @@ def test_search_path_comes_from_easybuild(
     assert (tmp_path / "args").read_text().strip() == "--show-config"
 
 
-@pytest.mark.parametrize("code", [1, None])
-def test_search_path_without_easybuild_is_incomplete(
-    repo: Path, trees: tuple[Path, Path], tmp_path: Path, code: int | None
+def test_search_path_without_eb_says_to_load_the_module(
+    repo: Path, trees: tuple[Path, Path]
 ) -> None:
-    site, standard = trees
+    site, _ = trees
     environ = dict(ENV, PATH="/usr/bin:/bin")
-    if code is not None:
-        environ = eb_showing(tmp_path, str(standard), code)
     found = search_path(load_config(repo, environ), environ)
     assert found.paths == (site,)
     assert not found.complete
+    assert "the eb command was not found" in found.reason
+    assert "module load EasyBuild" in found.reason
+
+
+def test_search_path_names_the_exit_code_of_eb(
+    repo: Path, trees: tuple[Path, Path], tmp_path: Path
+) -> None:
+    site, standard = trees
+    environ = eb_showing(tmp_path, str(standard), 3)
+    found = search_path(load_config(repo, environ), environ)
+    assert found.paths == (site,)
+    assert not found.complete
+    assert found.reason == "eb --show-config ended with exit code 3"
+
+
+def test_search_path_names_a_missing_robot_paths_line(
+    repo: Path, trees: tuple[Path, Path], tmp_path: Path
+) -> None:
+    environ = eb_showing(tmp_path, "/unused")
+    script = tmp_path / "bin" / "eb"
+    script.write_text("#!/bin/sh\necho 'buildpath      (E) = /dev/shm'\n")
+    found = search_path(load_config(repo, environ), environ)
+    assert not found.complete
+    assert found.reason == "eb --show-config printed no robot-paths line"
+
+
+def test_search_path_names_a_timeout(
+    repo: Path,
+    trees: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    environ = eb_showing(tmp_path, "/unused")
+    (tmp_path / "bin" / "eb").write_text("#!/bin/sh\nexec sleep 5\n")
+    monkeypatch.setattr(robot, "SHOW_CONFIG_TIMEOUT", 0.2)
+    found = search_path(load_config(repo, environ), environ)
+    assert not found.complete
+    assert found.reason == "eb --show-config did not finish in 0.2 seconds"
+
+
+def test_a_complete_search_path_has_no_reason(
+    repo: Path, trees: tuple[Path, Path], tmp_path: Path
+) -> None:
+    site, standard = trees
+    environ = eb_showing(tmp_path, f"{site}, {standard}")
+    found = search_path(load_config(repo, environ), environ)
+    assert found.complete
+    assert found.reason == ""
 
 
 def test_which_prints_the_winner_and_what_it_shadows(
@@ -126,6 +172,8 @@ def test_which_reports_a_missing_file_and_an_incomplete_search(
     captured = capsys.readouterr()
     assert captured.out == f"{GOOD_NAME}: not found\n"
     assert "only the robot paths of the kit configuration" in captured.err
+    assert "the eb command was not found" in captured.err
+    assert "module load EasyBuild" in captured.err
 
 
 @pytest.mark.parametrize("name", ["../x.eb", "dir/x.eb", "--robot", "x.txt"])
@@ -167,6 +215,21 @@ def test_lint_reports_a_bare_name_that_is_nowhere(
     out = capsys.readouterr().out
     assert "not found in the robot search path" in out
     assert "0 files, 1 error, 0 warnings" in out
+
+
+def test_lint_says_why_the_search_was_incomplete(
+    repo: Path,
+    trees: tuple[Path, Path],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    environ = dict(ENV, PATH="/usr/bin:/bin")
+    assert lint_main([GOOD_NAME], environ, repo) == 1
+    out = capsys.readouterr().out
+    assert "the eb command was not found" in out
+    assert "only the robot paths of the kit configuration" in out
 
 
 def test_search_path_runs_eb_away_from_the_callers_directory(
