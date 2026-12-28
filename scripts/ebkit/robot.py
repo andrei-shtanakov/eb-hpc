@@ -28,22 +28,33 @@ ROBOT_PATHS_LINE = re.compile(r"^robot-paths\s+\(\w\)\s+=\s+(?P<paths>.+)$", re.
 SHOW_CONFIG_TIMEOUT = 60
 SEARCH_PATHS = ("PATH", "PYTHONPATH")
 AMBIGUOUS = "several files of this name in one robot path"
-INCOMPLETE = (
-    "EasyBuild did not tell its robot search path, so only the robot paths "
-    "of the kit configuration were searched"
+NO_EB = (
+    "the eb command was not found; load the EasyBuild module first "
+    "(for example: module load EasyBuild)"
 )
+KIT_PATHS_ONLY = "so only the robot paths of the kit configuration were searched"
 
 
 @dataclass(frozen=True)
 class SearchPath:
     """Directories searched for easyconfigs, the one that wins first.
 
-    ``complete`` is false when EasyBuild could not be asked: the directories
-    are then only those of the kit configuration.
+    ``reason`` says why EasyBuild could not be asked; the directories are
+    then only those of the kit configuration. It is empty when it was asked.
     """
 
     paths: tuple[Path, ...]
-    complete: bool
+    reason: str = ""
+
+    @property
+    def complete(self) -> bool:
+        """Whether the directories are those EasyBuild itself searches."""
+        return not self.reason
+
+    @property
+    def note(self) -> str:
+        """Return the sentence that tells the user the search was partial."""
+        return f"{self.reason}, {KIT_PATHS_ONLY}"
 
 
 @dataclass(frozen=True)
@@ -78,6 +89,8 @@ def search_path(config: KitConfig, environ: Mapping[str, str]) -> SearchPath:
     search paths, so the caller's directory does not decide what is run.
     """
     env = child_env({**environ, **build_env(config)})
+    kit_paths = tuple(config.extra_robot_paths)
+    command = "eb --show-config"
     try:
         with tempfile.TemporaryDirectory(prefix="eb-kit-") as directory:
             done = subprocess.run(
@@ -92,13 +105,21 @@ def search_path(config: KitConfig, environ: Mapping[str, str]) -> SearchPath:
                 timeout=SHOW_CONFIG_TIMEOUT,
                 check=False,
             )
-    except (OSError, subprocess.TimeoutExpired):
-        return SearchPath(tuple(config.extra_robot_paths), False)
-    line = ROBOT_PATHS_LINE.search(done.stdout) if done.returncode == 0 else None
+    except FileNotFoundError:
+        return SearchPath(kit_paths, NO_EB)
+    except OSError as error:
+        return SearchPath(kit_paths, f"eb could not be started: {error.strerror}")
+    except subprocess.TimeoutExpired:
+        limit = f"{SHOW_CONFIG_TIMEOUT} seconds"
+        return SearchPath(kit_paths, f"{command} did not finish in {limit}")
+    if done.returncode != 0:
+        code = done.returncode
+        return SearchPath(kit_paths, f"{command} ended with exit code {code}")
+    line = ROBOT_PATHS_LINE.search(done.stdout)
     if line is None:
-        return SearchPath(tuple(config.extra_robot_paths), False)
+        return SearchPath(kit_paths, f"{command} printed no robot-paths line")
     paths = (Path(part) for part in line.group("paths").split(", ") if part.strip())
-    return SearchPath(tuple(paths), True)
+    return SearchPath(tuple(paths))
 
 
 def locate(name: str, paths: Iterable[Path]) -> list[Path]:

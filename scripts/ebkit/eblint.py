@@ -23,7 +23,6 @@ from ebkit.config import REPO_ROOT, ConfigError, build_env, load_config
 from ebkit.robot import (
     AMBIGUOUS,
     EASYCONFIG_NAME,
-    INCOMPLETE,
     child_env,
     resolve,
     search_path,
@@ -749,7 +748,7 @@ def _resolve_names(
             continue
         message = "not found in the robot search path"
         if not searched.complete:
-            message += f"; {INCOMPLETE}"
+            message += f"; {searched.note}"
         missing.append((name, message))
     return resolved, missing
 

@@ -18,7 +18,7 @@ from ebkit.config import (
     build_env,
     load_config,
 )
-from ebkit.robot import AMBIGUOUS, EASYCONFIG_NAME, INCOMPLETE, resolve, search_path
+from ebkit.robot import AMBIGUOUS, EASYCONFIG_NAME, resolve, search_path
 from ebkit.text import escape
 
 EXIT_CONFIG_ERROR = 2
@@ -119,7 +119,7 @@ def handle_which(
             print(escape(f"  shadowed: {path}"))
         missing = missing or found.winner is None
     if not searched.complete:
-        print(f"eb-kit: {INCOMPLETE}", file=sys.stderr)
+        print(escape(f"eb-kit: {searched.note}"), file=sys.stderr)
     return EXIT_MISSING if missing else 0
 
 
