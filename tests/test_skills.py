@@ -15,7 +15,13 @@ SKILL_NAMES = {path.parent.name for path in SKILLS}
 
 
 def test_skills_exist() -> None:
-    assert SKILL_NAMES == {"eb-bump", "eb-diagnose", "eb-kb-capture", "eb-review"}
+    assert SKILL_NAMES == {
+        "eb-bump",
+        "eb-diagnose",
+        "eb-kb-capture",
+        "eb-review",
+        "eb-scaffold",
+    }
 
 
 @pytest.mark.parametrize("path", SKILLS, ids=lambda path: path.parent.name)
@@ -91,3 +97,20 @@ def test_bump_skill_copies_before_it_changes_and_checks_before_eb() -> None:
     assert "Never overwrite" in steps
     assert "Do not build" in steps
     assert "--try-" not in steps
+
+
+def test_scaffold_skill_looks_before_it_writes_and_checks_before_eb() -> None:
+    text = (REPO_ROOT / ".github/skills/eb-scaffold/SKILL.md").read_text()
+    steps = " ".join(text.split())
+    # An existing recipe is looked for first; a newer version of it is a bump.
+    assert steps.index("eb --search") < steps.index("Write the file")
+    assert "`eb-bump`" in steps
+    # The new file is checked without running it before EasyBuild reads it.
+    assert steps.index("`eb-lint <new file>") < steps.index("--inject-checksums")
+    assert steps.index("--inject-checksums") < steps.index("`eb-review`")
+    # The source file name carries the version, so versions do not collide.
+    assert "%(version)s" in steps
+    assert "never from memory" in steps
+    assert "Never overwrite" in steps
+    assert "Never add `--force`" in steps
+    assert "Do not build" in steps
