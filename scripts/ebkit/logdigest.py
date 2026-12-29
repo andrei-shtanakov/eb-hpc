@@ -118,7 +118,7 @@ def main(
     """Run eb-log-digest with ``argv`` and return its exit code."""
     args = _build_parser().parse_args(argv)
     try:
-        source, text = _read_source(args.log, environ, repo_root)
+        source, text = read_source(args.log, environ, repo_root)
     except (ConfigError, OSError) as exc:
         print(f"eb-log-digest: {exc}", file=sys.stderr)
         return EXIT_ERROR
@@ -249,7 +249,7 @@ def find_latest_log(logdir: Path) -> Path | None:
     return max(logs, key=lambda path: path.stat().st_mtime, default=None)
 
 
-def _read_source(
+def read_source(
     log: str | None, environ: Mapping[str, str], repo_root: Path
 ) -> tuple[str, str]:
     """Return the name and the text of the log to digest."""

@@ -212,13 +212,7 @@ def _render(hits: Sequence[Hit], total: int) -> str:
         return "no notes found"
     lines = []
     for hit in hits:
-        note = hit.note
-        facts = [str(note.get("type") or "?"), str(note.get("status") or "?")]
-        facts += [f"eb{major}" for major in note.items("eb_major")]
-        facts += note.items("toolchain")
-        draft = " DRAFT (unverified)" if note.zone != "kb" else ""
-        lines.append(f"{note.relpath} [{', '.join(facts)}]{draft}")
-        lines.append(f"  {note.title}")
+        lines += headline(hit.note)
         if hit.snippet:
             lines.append(f"  L{hit.line}: {hit.snippet}")
     if total > len(hits):
@@ -226,6 +220,15 @@ def _render(hits: Sequence[Hit], total: int) -> str:
             f"... {total - len(hits)} more (raise --limit or narrow the query)"
         )
     return "\n".join(escape(line) for line in lines)
+
+
+def headline(note: Note) -> list[str]:
+    """Return the two lines that name a note: path with key facts, and title."""
+    facts = [str(note.get("type") or "?"), str(note.get("status") or "?")]
+    facts += [f"eb{major}" for major in note.items("eb_major")]
+    facts += note.items("toolchain")
+    draft = " DRAFT (unverified)" if note.zone != "kb" else ""
+    return [f"{note.relpath} [{', '.join(facts)}]{draft}", f"  {note.title}"]
 
 
 def _build_parser() -> argparse.ArgumentParser:

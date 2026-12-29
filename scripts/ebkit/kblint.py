@@ -215,7 +215,7 @@ def _check_value(note: Note, key: str, kind: str, found: Field) -> Iterator[Find
     elif isinstance(value, bool):
         yield _error(note, line, "type", f"'{key}' must be text, not true/false")
     elif kind == "date":
-        if not _as_date(value):
+        if not as_date(value):
             message = f"'{key}' must be a date like 2026-12-24"
             yield _error(note, line, "date", message)
     elif not found.quoted and NUMBER_LIKE.fullmatch(str(value)):
@@ -226,7 +226,7 @@ def _check_value(note: Note, key: str, kind: str, found: Field) -> Iterator[Find
         yield _error(note, line, "enum", f"'{key}' is '{value}'; allowed: {allowed}")
 
 
-def _as_date(value: object) -> date | None:
+def as_date(value: object) -> date | None:
     if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d\d-\d\d", value):
         return None
     try:
@@ -285,7 +285,7 @@ def _check_secrets(note: Note) -> Iterator[Finding]:
 
 def _check_review(note: Note, today: date) -> Iterator[Finding]:
     found = note.meta.get("review_after")
-    due = _as_date(found.value) if found else None
+    due = as_date(found.value) if found else None
     if found and due and due < today:
         message = f"review was due on {due.isoformat()}"
         yield Finding(note.relpath, found.line, WARNING, "expired", message)

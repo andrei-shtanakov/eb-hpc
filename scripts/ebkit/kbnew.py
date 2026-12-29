@@ -15,7 +15,7 @@ from pathlib import Path
 
 from ebkit.config import REPO_ROOT, ConfigError, KitConfig, load_config
 from ebkit.notes import HEADING, NoteError, load_notes, parse_frontmatter
-from ebkit.text import UNSAFE_CHARACTER, escape
+from ebkit.text import UNSAFE_CHARACTER, escape, squash
 
 EXIT_EXISTS = 1
 EXIT_ERROR = 2
@@ -153,18 +153,14 @@ def _same_signature(config: KitConfig, signature: str | None) -> list[str]:
     """Return notes that already record this error signature."""
     if not signature:
         return []
-    wanted = _normal(signature)
+    wanted = squash(signature)
     notes = load_notes(config.kb_dir, "kb", config.repo_root)
     notes += load_notes(config.inbox_dir, "inbox", config.repo_root)
     return [
         note.relpath
         for note in notes
-        if not note.error and _normal(str(note.get("signature") or "")) == wanted
+        if not note.error and squash(str(note.get("signature") or "")) == wanted
     ]
-
-
-def _normal(text: str) -> str:
-    return " ".join(text.lower().split())
 
 
 def _relative(path: Path, repo_root: Path) -> str:

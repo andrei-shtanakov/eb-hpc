@@ -5,7 +5,7 @@ GitHub Copilot CLI. План проекта: `easybuild-copilot-cli-plan.md`.
 
 Сейчас готовы слой конфигурации (`scripts/eb-kit`), разбор логов
 (`scripts/eb-log-digest`), база знаний (`scripts/eb-kb-search`,
-`scripts/eb-kb-lint`, `scripts/eb-kb-new`), статическая проверка
+`scripts/eb-kb-match`, `scripts/eb-kb-lint`, `scripts/eb-kb-new`), статическая проверка
 easyconfig-файлов (`scripts/eb-lint`), пробные прогоны
 (`scripts/eb-dryrun`), проверка установленного модуля
 (`scripts/eb-check-module`) и шесть скиллов Copilot CLI
@@ -378,12 +378,50 @@ Frontmatter читается собственным разборщиком бе�
 списки `[a, b]` и списки с `- `. Версии пишите в кавычках (`"2025.3"`), иначе
 Obsidian прочитает их как числа.
 
+### Заметки по логу сбоя
+
+```bash
+scripts/eb-kb-match путь/к/easybuild-zlib-1.3.1.log   # заметки, чья сигнатура есть в логе
+scripts/eb-kb-match                                   # самый свежий лог из каталога логов
+scripts/eb-kb-match --include-inbox - < вывод.txt     # вместе с черновиками, лог со стандартного ввода
+```
+
+Команда разбирает лог так же, как `eb-log-digest`, и печатает заметки, у
+которых поле `signature` встречается в логе:
+
+```text
+log: /scratch/alice/eb-dev/logs/easybuild-zlib-1.3.1.log
+error: Checksum verification for /opt/easybuild/sources/z/zlib/zlib-1.3.1.tar.gz using 9a93... failed.
+kb/issues/checksum-cached-source.md [issue, verified, eb5]
+  Контрольная сумма не совпала с файлом из каталога исходников
+  signature found in the error: "checksum verification for using failed"
+```
+
+Сначала идут заметки, чья сигнатура найдена в самой ошибке (строка ошибки и
+вывод упавшей команды), затем найденные в остальном логе; проверенные раньше
+черновиков. Строка `caution:` говорит, почему заметка может не подойти:
+написана для другого пакета, для другой мажорной версии EasyBuild или срок её
+пересмотра истёк. Заметки `archived` и `deprecated` не предлагаются. Для лога
+успешной сборки ничего не ищется. `--json` и `--limit` есть. Код возврата 0 —
+что-то найдено, 1 — ничего, 2 — ошибка.
+
+Совпадение — это совпадение текста, а не диагноз: подходит ли заметка,
+решает читатель, сравнив симптом и условия.
+
+**Как писать сигнатуру.** Это текст ошибки без того, что меняется от сборки к
+сборке: путей, версий, хешей. Слова сигнатуры ищутся в том же порядке, между
+двумя соседними словами в логе может стоять до четырёх других — как раз
+пропущенный путь или хеш. Регистр и число пробелов не важны, кавычки и знаки
+вокруг слова тоже. Сигнатура короче восьми знаков не используется: она
+совпала бы с любым логом. Не оставляйте в сигнатуре заглушек вроде `X` или
+`<path>` — они ищутся как обычные слова.
+
 ### Новый черновик
 
 ```bash
 scripts/eb-kb-new issue "Checksum fails after a version bump" \
     --software GROMACS --toolchain foss-2025b --eb-version 5.4.0 \
-    --signature "Checksum verification for X failed"
+    --signature "Checksum verification for using failed"
 ```
 
 Команда создаёт `inbox/<имя>.md` из шаблона `kb/templates/<тип>.md` (`issue`,
