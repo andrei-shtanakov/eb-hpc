@@ -22,6 +22,11 @@ def escape(line: str) -> str:
     )
 
 
+def squash(text: str) -> str:
+    """Lower the case and collapse white space, to compare texts loosely."""
+    return " ".join(text.lower().split())
+
+
 def clip(line: str, limit: int = MAX_LINE_LENGTH) -> str:
     """Shorten an overlong line and say how much was cut."""
     if len(line) <= limit:

@@ -61,6 +61,9 @@ def test_diagnose_skill_tells_log_lines_from_output_lines() -> None:
     assert "not line numbers of the log" in steps
     # The log that eb named comes before the newest log in the directory.
     assert steps.index("Results of the build") < steps.index("newest")
+    # The notes whose signature is in the log come before a search by words.
+    assert steps.index("`eb-kb-match <log>`") < steps.index('`eb-kb-search "')
+    assert "not a diagnosis" in steps
 
 
 def test_review_skill_checks_before_it_runs_eb() -> None:

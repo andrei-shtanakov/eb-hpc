@@ -18,8 +18,9 @@ A kit for developing and testing EasyBuild modules on an HPC cluster.
 
 ## Knowledge base
 
-- `kb/` holds verified notes. Read it with `scripts/eb-kb-search`; never
-  create, edit or move files there.
+- `kb/` holds verified notes. Read it with `scripts/eb-kb-search`, and with
+  `scripts/eb-kb-match LOG` for the notes whose error signature is in a
+  build log; never create, edit or move files there.
 - New notes are drafts in `inbox/`, created with `scripts/eb-kb-new` and
   checked with `scripts/eb-kb-lint`.
 - Notes must not contain user names, host names, personal paths, Slurm
