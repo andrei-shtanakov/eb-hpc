@@ -21,6 +21,7 @@ def test_skills_exist() -> None:
         "eb-kb-capture",
         "eb-review",
         "eb-scaffold",
+        "eb-test-module",
     }
 
 
@@ -114,3 +115,22 @@ def test_scaffold_skill_looks_before_it_writes_and_checks_before_eb() -> None:
     assert "Never overwrite" in steps
     assert "Never add `--force`" in steps
     assert "Do not build" in steps
+
+
+def test_test_module_skill_checks_the_module_before_eb_runs_the_recipe() -> None:
+    text = (REPO_ROOT / ".github/skills/eb-test-module/SKILL.md").read_text()
+    steps = " ".join(text.split())
+    # The cheap check that executes no recipe comes first.
+    assert steps.index("`eb-check-module <module>") < steps.index("`eb-lint <file>")
+    # The recipe is checked without running it before EasyBuild executes it.
+    assert steps.index("`eb-lint <file>") < steps.index("--sanity-check-only")
+    assert "`partial`" in steps and "`problems`" in steps and "`failed`" in steps
+    # The sanity check looks below the install path of the kit only.
+    assert "install prefix" in steps
+    # A module that is not found is not searched for by changing the paths.
+    assert "module avail" in steps
+    # Nothing heavy on a login node, and the kit submits no jobs.
+    assert "login node" in steps
+    assert "sbatch" not in steps and "srun" not in steps
+    assert "Do not build" in steps
+    assert "--rebuild" in steps and "--force" in steps
