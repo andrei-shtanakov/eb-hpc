@@ -78,6 +78,8 @@ REQUIRED_BY_TYPE: Mapping[str, Sequence[str]] = {
 REQUIRED_WHEN_VERIFIED = ("evidence", "verified_at", "verified_by", "review_after")
 NUMBER_LIKE = re.compile(r"-?\d+(?:\.\d+)?")
 ALLOW_MARKER = "kb-lint: allow"
+MAX_SIGNATURE_LENGTH = 200
+MAX_SIGNATURE_WORDS = 20
 PLACEHOLDER = re.compile(r"<[^>]*>|\$\{?\w+\}?|\*+|x{3,}|\.{3,}", re.IGNORECASE)
 # An identifier is matched once from its start, so a long line stays cheap;
 # whether the identifier names a secret is decided separately.
@@ -160,6 +162,7 @@ def lint(notes: Sequence[Note], inbox_dir: Path, today: date) -> list[Finding]:
         findings += _check_links(note, inbox_dir)
         findings += _check_secrets(note)
         findings += _check_review(note, today)
+        findings += _check_signature(note)
     findings += _check_duplicates(notes)
     findings += _check_orphans(notes)
     return sorted(findings, key=lambda f: (f.path, f.line, f.code))
@@ -289,6 +292,18 @@ def _check_review(note: Note, today: date) -> Iterator[Finding]:
     if found and due and due < today:
         message = f"review was due on {due.isoformat()}"
         yield Finding(note.relpath, found.line, WARNING, "expired", message)
+
+
+def _check_signature(note: Note) -> Iterator[Finding]:
+    """A signature is one error line, not a page: matching it must stay cheap."""
+    found = note.meta.get("signature")
+    text = str(found.value) if found else ""
+    if len(text) > MAX_SIGNATURE_LENGTH or len(text.split()) > MAX_SIGNATURE_WORDS:
+        message = (
+            f"signature is longer than {MAX_SIGNATURE_LENGTH} characters "
+            f"or {MAX_SIGNATURE_WORDS} words; it is never matched"
+        )
+        yield _error(note, found.line if found else 1, "signature", message)
 
 
 def _check_duplicates(notes: Sequence[Note]) -> Iterator[Finding]:

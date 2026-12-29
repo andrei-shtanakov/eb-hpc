@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -21,7 +20,7 @@ from datetime import date
 from pathlib import Path
 
 from ebkit.config import REPO_ROOT, ConfigError, load_config
-from ebkit.kblint import as_date
+from ebkit.kblint import MAX_SIGNATURE_LENGTH, MAX_SIGNATURE_WORDS, as_date
 from ebkit.kbsearch import HIDDEN_STATUSES, headline
 from ebkit.logdigest import Digest, parse_log, read_source
 from ebkit.notes import Note, load_notes
@@ -97,14 +96,14 @@ def match_notes(
     matches = []
     for note in notes:
         signature = squash(str(note.get("signature") or ""))
-        if note.error or len(signature) < MIN_SIGNATURE:
+        if note.error or str(note.get("status")) in HIDDEN_STATUSES:
             continue
-        if str(note.get("status")) in HIDDEN_STATUSES:
+        words = signature.split()
+        if not MIN_SIGNATURE <= len(signature) <= MAX_SIGNATURE_LENGTH:
             continue
-        pattern = _pattern(signature)
-        if not pattern.search(whole):
+        if len(words) > MAX_SIGNATURE_WORDS or not occurs(words, whole):
             continue
-        found_in = IN_ERROR if pattern.search(error) else IN_LOG
+        found_in = IN_ERROR if occurs(words, error) else IN_LOG
         cautions = tuple(_cautions(note, digest, today))
         matches.append(Match(note, signature, found_in, cautions))
     return sorted(
@@ -119,17 +118,27 @@ def match_notes(
     )
 
 
-def _pattern(signature: str) -> re.Pattern[str]:
-    """Match the words of a signature in order, with short gaps between them.
+def occurs(words: Sequence[str], text: str) -> bool:
+    """Tell whether ``words`` occur in ``text`` in order, with short gaps.
 
-    Both the signature and the searched text are lower case with single
-    spaces. Up to ``MAX_GAP`` other words may stand between two words of the
-    signature: the path or the hash that the signature leaves out. A word of
-    the signature may be a part of a longer word of the text, so quotes and
-    punctuation around it do not matter.
+    Both are lower case with single spaces. A word of the signature may be a
+    part of a longer word of the text, so quotes and punctuation around it do
+    not matter. Up to ``MAX_GAP`` other words may stand between two words of
+    the signature: the path or the hash that the signature leaves out.
+
+    The time is linear in the length of the text: for each word of the
+    signature only the places where the words before it fit are kept.
     """
-    gap = rf"\S*(?: \S+){{0,{MAX_GAP}}}? \S*?"
-    return re.compile(gap.join(re.escape(word) for word in signature.split()))
+    if not words or any(word not in text for word in words):
+        return False
+    tokens = text.split(" ")
+    places = {i for i, token in enumerate(tokens) if words[0] in token}
+    for word in words[1:]:
+        reach = {i + step for i in places for step in range(1, MAX_GAP + 2)}
+        places = {i for i in reach if i < len(tokens) and word in tokens[i]}
+        if not places:
+            return False
+    return True
 
 
 def _error_lines(digest: Digest) -> list[str]:

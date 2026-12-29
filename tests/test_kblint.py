@@ -282,3 +282,18 @@ def test_secret_scan_stays_fast_on_hostile_lines(
     started = time.monotonic()
     assert lint(clean, capsys) == []
     assert time.monotonic() - started < 2
+
+
+@pytest.mark.parametrize("signature", ["word " * 21, "x" * 201])
+def test_overlong_signature_is_an_error(
+    clean: Path, capsys: pytest.CaptureFixture[str], signature: str
+) -> None:
+    write_note(
+        clean,
+        "inbox/long.md",
+        f'type: issue\nstatus: draft\neb_major: [5]\nsignature: "{signature}"',
+        "# Long\n",
+    )
+    findings = lint(clean, capsys)
+    assert codes(findings) == ["signature"]
+    assert findings[0]["level"] == "error"

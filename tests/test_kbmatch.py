@@ -225,3 +225,37 @@ def test_missing_log_is_an_error(
 ) -> None:
     assert main([str(vault / "nope.log")], ENV, vault) == 2
     assert "eb-kb-match:" in capsys.readouterr().err
+
+
+def from_stdin(
+    text: str,
+    repo: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[str]:
+    monkeypatch.setattr("sys.stdin", io.StringIO(text))
+    return paths(run(["-"], repo, capsys))
+
+
+def test_repeated_words_are_matched_in_linear_time(
+    vault: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Every word of the signature is in the text, but never in this order:
+    # a matcher that tries every way to place the gaps would not finish.
+    issue(vault, "slow", "aa " * 15 + "zz")
+    text = "zz " + "aa " * 5000
+    assert from_stdin(text, vault, capsys, monkeypatch) == []
+    issue(vault, "fast", "aa " * 15 + "bb")
+    text = "aa " * 5000 + "x y bb"
+    assert from_stdin(text, vault, capsys, monkeypatch) == ["kb/issues/fast.md"]
+
+
+@pytest.mark.parametrize("signature", ["Checksum " * 21, "Checksum" + "x" * 200])
+def test_overlong_signature_never_matches(
+    vault: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    signature: str,
+) -> None:
+    issue(vault, "long", signature)
+    assert from_stdin(signature, vault, capsys, monkeypatch) == []
