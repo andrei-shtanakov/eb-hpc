@@ -264,3 +264,42 @@ def test_lmod_that_says_nothing_has_not_loaded_the_module(
     script(Path(environ["LMOD_CMD"]), "exit 0\n")
     assert main([MODULE], environ, repo) == 1
     assert "load: failed" in capsys.readouterr().out
+
+
+def test_ldd_is_not_taken_from_the_module(
+    repo: Path, tmp_path: Path, prefix: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    marker = tmp_path / "module-ldd-ran"
+    script(prefix / "bin" / "ldd", f'touch "{marker}"\n')
+    environ = lmod_loading(tmp_path, prefix)
+    assert main([MODULE], environ, repo) == 0
+    assert not marker.exists()
+    assert "binaries: 2 checked" in capsys.readouterr().out
+
+
+def test_ldd_gets_only_the_library_path_of_the_module(
+    repo: Path, tmp_path: Path, prefix: Path
+) -> None:
+    extra = (
+        'os.environ["BASH_ENV"] = "/tmp/evil.sh"\n'
+        'os.environ["LD_PRELOAD"] = "/tmp/evil.so"\n'
+        'os.environ["LD_AUDIT"] = "/tmp/evil.so"\n'
+    )
+    environ = lmod_loading(tmp_path, prefix, extra)
+    seen = tmp_path / "ldd-env"
+    script(tmp_path / "fakebin" / "ldd", f'/usr/bin/env > "{seen}"\n')
+    assert main([MODULE], environ, repo) == 0
+    variables = dict(line.split("=", 1) for line in seen.read_text().splitlines())
+    assert variables["LD_LIBRARY_PATH"] == f"{prefix}/lib"
+    assert variables["PATH"] == environ["PATH"]
+    assert not {"BASH_ENV", "LD_PRELOAD", "LD_AUDIT", "EBROOTZLIB"} & set(variables)
+
+
+def test_without_ldd_nothing_is_checked(
+    repo: Path, tmp_path: Path, prefix: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    environ = lmod_loading(tmp_path, prefix)
+    (tmp_path / "fakebin" / "ldd").unlink()
+    environ["PATH"] = str(tmp_path / "fakebin")
+    assert main([MODULE], environ, repo) == 2
+    assert "'ldd' command was not found" in capsys.readouterr().err

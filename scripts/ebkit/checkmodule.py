@@ -7,6 +7,9 @@ the paths the module adds and the shared libraries of its programs are
 checked. Nothing is written and nothing of the module is started, with one
 exception: ``ldd`` asks the dynamic loader about each program, and the
 loader of a hostile program can run code. Check modules you would also load.
+``ldd`` itself is found before the module is loaded and gets the environment
+of the caller with only the library path of the module added, so the module
+decides neither which ``ldd`` runs nor what is preloaded into it.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ import dataclasses
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -121,7 +125,13 @@ def main(
 def check(module: str, env: Mapping[str, str], max_files: int, timeout: int) -> Report:
     """Load ``module`` on top of ``env`` and check what it installed."""
     report = Report(module, root_variable=root_variable(module), max_files=max_files)
-    answer, report.messages = _ask_lmod(module, env, timeout)
+    lmod = env.get("LMOD_CMD")
+    if not lmod:
+        raise _Refused("Lmod was not found: LMOD_CMD is not set in this shell")
+    ldd = shutil.which("ldd", path=env.get("PATH", ""))
+    if ldd is None:
+        raise _Refused("the 'ldd' command was not found")
+    answer, report.messages = _ask_lmod(lmod, module, env, timeout)
     # Lmod that reports no status has loaded the module if it changed anything.
     report.loaded = answer.ok or (answer.ok is None and answer.env != dict(env))
     if not report.loaded:
@@ -139,7 +149,7 @@ def check(module: str, env: Mapping[str, str], max_files: int, timeout: int) -> 
             report.truncated = True
             break
         report.checked += 1
-        _check_libraries(path, prefix, loaded, report)
+        _check_libraries(ldd, path, prefix, _ldd_env(env, loaded), report)
     bad = not prefix.is_dir() or report.missing_paths or report.unresolved
     report.status = "problems" if bad else "partial" if report.truncated else "ok"
     return report
@@ -255,12 +265,9 @@ def _is_status(node: ast.expr) -> bool:
 
 
 def _ask_lmod(
-    module: str, env: Mapping[str, str], timeout: int
+    lmod: str, module: str, env: Mapping[str, str], timeout: int
 ) -> tuple[LmodAnswer, list[str]]:
     """Have Lmod load ``module`` and return its answer and its messages."""
-    lmod = env.get("LMOD_CMD")
-    if not lmod:
-        raise _Refused("Lmod was not found: LMOD_CMD is not set in this shell")
     try:
         with tempfile.TemporaryDirectory(prefix="eb-kit-") as directory:
             done = subprocess.run(
@@ -313,14 +320,29 @@ def _elf_files(prefix: Path) -> Iterator[Path]:
                 yield path
 
 
+def _ldd_env(before: Mapping[str, str], loaded: Mapping[str, str]) -> dict[str, str]:
+    """Return the caller's environment with the library path of the module.
+
+    Nothing else the module set reaches ``ldd``: not its ``PATH``, and not a
+    variable that makes a shell or the loader read a file of its choice.
+    """
+    env = dict(before)
+    entries = loaded.get("LD_LIBRARY_PATH", "").split(os.pathsep)
+    absolute = [entry for entry in entries if os.path.isabs(entry)]
+    env.pop("LD_LIBRARY_PATH", None)
+    if absolute:
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(absolute)
+    return env
+
+
 def _check_libraries(
-    path: Path, prefix: Path, env: Mapping[str, str], report: Report
+    ldd: str, path: Path, prefix: Path, env: Mapping[str, str], report: Report
 ) -> None:
     """Record the libraries of ``path`` that are missing or from the system."""
     try:
         with tempfile.TemporaryDirectory(prefix="eb-kit-") as directory:
             done = subprocess.run(
-                ["ldd", str(path)],
+                [ldd, str(path)],
                 env=dict(env),
                 cwd=directory,
                 stdin=subprocess.DEVNULL,
@@ -331,8 +353,6 @@ def _check_libraries(
                 timeout=LDD_TIMEOUT,
                 check=False,
             )
-    except FileNotFoundError:
-        raise _Refused("the 'ldd' command was not found") from None
     except subprocess.TimeoutExpired:
         return
     relative = str(path.relative_to(prefix))
